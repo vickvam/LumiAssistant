@@ -106,23 +106,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Peringatan batas model untuk lampiran (tanpa memblokir). */
+    private fun isBinary(a: Attachment) = !a.isImage && !a.isText && !a.isPdf
+
+    private fun actionSkill(conv: Conversation) =
+        store.skills.value.firstOrNull { it.id in conv.activeSkills && it.workflow != null }
+
+    /** Peringatan/info lampiran (tanpa memblokir). "⚠️" = peringatan, "⚙️"/"ℹ️" = info. */
     fun attachmentWarnings(conv: Conversation, atts: List<Attachment>): List<String> {
         val warnings = mutableListOf<String>()
         val infos: List<Pair<String, ModelInfo?>> = conv.members.map { store.modelLabel(it.model) to store.model(it.model) }
         if (atts.any { it.isImage }) {
-            infos.filter { it.second?.inputImage == false }.forEach { warnings += "${it.first} tidak bisa membaca gambar." }
+            infos.filter { it.second?.inputImage == false }.forEach { warnings += "⚠️ ${it.first} tidak bisa membaca gambar." }
         }
         val textChars = atts.filter { it.isText }.sumOf { it.size }
         infos.forEach { (label, info) ->
             val ctx = info?.contextLength ?: return@forEach
-            if (textChars / 3.5 > ctx * 0.5) warnings += "File terlalu besar untuk $label (konteks ${ctx / 1000}k token) — akan dipotong otomatis."
+            if (textChars / 3.5 > ctx * 0.5) warnings += "⚠️ File terlalu besar untuk $label (konteks ${ctx / 1000}k token), akan dipotong otomatis."
         }
-        if (atts.any { !it.isImage && !it.isText && !it.isPdf }) {
-            warnings += "Ada file biner yang tidak bisa dibaca model langsung. Aktifkan skill seperti rea untuk menganalisisnya di GitHub."
+        if (atts.any { isBinary(it) }) {
+            val skill = actionSkill(conv)
+            warnings += when {
+                skill == null -> "⚠️ File ini tidak bisa dibaca model langsung. Tambahkan skill seperti rea di menu ⋮ → Skill percakapan."
+                store.githubToken == null -> "⚠️ Login GitHub dulu di Pengaturan supaya ${skill.name} bisa menganalisis file ini."
+                else -> "⚙️ ${skill.name} akan menganalisis file ini di GitHub otomatis setelah dikirim."
+            }
         }
         if (atts.any { it.isPdf } && conv.members.any { store.provider(it.model?.providerId)?.let { p -> !LlmClient.isOpenRouter(p) } == true }) {
-            warnings += "PDF hanya dikirim langsung untuk provider OpenRouter."
+            warnings += "⚠️ PDF hanya dikirim langsung untuk provider OpenRouter."
         }
         return warnings.distinct()
     }
@@ -137,6 +147,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else conv.title
         store.editConversation(convId, persist = true) {
             it.copy(messages = it.messages + userMsg, title = title, updatedAt = System.currentTimeMillis())
+        }
+        // File biner + skill GitHub aktif: langsung jalankan skill di GitHub Actions.
+        val skill = actionSkill(conv)
+        if (skill != null && store.githubToken != null && attachments.any { isBinary(it) }) {
+            runSkill(convId, userMsg.id, skill.id)
         }
         runEngine(convId)
     }

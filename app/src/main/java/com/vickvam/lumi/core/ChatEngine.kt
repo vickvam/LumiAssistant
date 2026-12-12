@@ -106,7 +106,7 @@ Aturan umum:
                         put("file_data", Files.base64DataUrl(a.path, "application/pdf"))
                     })
                 }
-                else -> notes.append("\n[Lampiran \"${a.name}\" (${a.mime}, ${Files.humanSize(a.size)}) tidak dapat dibaca langsung oleh model. Gunakan skill yang bisa dijalankan di GitHub (mis. rea) untuk menganalisisnya.]")
+                else -> notes.append("\n[Lampiran \"${a.name}\" (${a.mime}, ${Files.humanSize(a.size)}) tidak dapat dibaca langsung oleh model. Jika skill GitHub seperti rea aktif, file ini sedang dianalisis otomatis di GitHub Actions dan laporannya akan dikirim ke percakapan ini. Jangan mengarang isinya; jelaskan singkat apa yang akan dianalisis dan minta pengguna menunggu laporan.]")
             }
         }
         val fullText = text + notes

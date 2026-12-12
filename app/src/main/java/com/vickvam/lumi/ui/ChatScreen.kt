@@ -542,7 +542,11 @@ private fun InputBar(
             AttachmentChips(pending, light = false, onView = {}, onRemove = { pending.remove(it) })
             if (importing) Text("Menyalin file…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             vm.attachmentWarnings(conv, pending).forEach {
-                Text("⚠️ $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                Text(
+                    it, fontSize = 11.sp,
+                    color = if (it.startsWith("⚠️")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
             }
             Spacer(Modifier.size(6.dp))
         }

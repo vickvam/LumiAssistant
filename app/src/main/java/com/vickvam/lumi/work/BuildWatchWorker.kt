@@ -80,9 +80,17 @@ class BuildWatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                         }
                     }
                     store.persistConversation(convId)
+                    // Minta AI langsung menjelaskan hasilnya.
+                    if (report.isNotBlank()) {
+                        val app = applicationContext as LumiApp
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            kotlinx.coroutines.delay(1500)
+                            app.runs.run(convId)
+                        }
+                    }
                     notify(
                         if (ok) "Hasil $skillName siap" else "$skillName gagal",
-                        if (ok) "Buka percakapan untuk meminta AI menjelaskan hasilnya." else "Lihat log di GitHub Actions.",
+                        if (ok) "AI sedang menjelaskan hasilnya di percakapan." else "Lihat log di GitHub Actions.",
                     )
                 }
                 return Result.success()
