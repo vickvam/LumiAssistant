@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
@@ -428,4 +429,77 @@ fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
     Box(
         modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp), glassColor(), glassBorder()).padding(16.dp)
     ) { content() }
+}
+
+// ------------------------------------------------------------------
+// Pemilih skill per percakapan (bisa banyak, bisa dilepas)
+// ------------------------------------------------------------------
+
+@Composable
+fun SkillSelector(skills: List<com.vickvam.lumi.data.Skill>, selected: List<String>, onChange: (List<String>) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val chosen = skills.filter { it.id in selected }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (chosen.isEmpty()) {
+            Text("Belum ada skill dipilih.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        chosen.forEach { s ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (s.workflow != null) "⚙️" else "🧩", fontSize = 16.sp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    s.name, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f))
+                        .clickable { onChange(selected - s.id) },
+                    contentAlignment = Alignment.Center,
+                ) { Text("✕", color = MaterialTheme.colorScheme.error, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+        if (skills.isEmpty()) {
+            Text("Belum ada skill terpasang. Pasang dulu dari menu Skill di beranda.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (chosen.size < skills.size) {
+            TextButton(onClick = { picking = true }) { Text("＋ Tambah skill") }
+        }
+    }
+    if (picking) {
+        val temp = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            title = { Text("Pilih skill") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    skills.filter { it.id !in selected }.forEach { s ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .clickable { if (s.id in temp) temp.remove(s.id) else temp.add(s.id) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = s.id in temp, onCheckedChange = { on -> if (on) temp.add(s.id) else temp.remove(s.id) })
+                            Column(Modifier.weight(1f)) {
+                                Text(s.name + if (s.workflow != null) "  ⚙️" else "", fontWeight = FontWeight.Medium)
+                                if (s.description.isNotBlank()) Text(
+                                    s.description, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onChange(selected + temp); picking = false }, enabled = temp.isNotEmpty()) { Text("Tambah (${temp.size})") }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text("Batal") } },
+        )
+    }
 }

@@ -221,11 +221,6 @@ fun SkillsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         Text(s.name + if (s.workflow != null) "  ⚙️ GitHub Actions" else "", fontWeight = FontWeight.SemiBold)
                         if (s.description.isNotBlank()) Text(s.description, fontSize = 12.sp, maxLines = 4, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(s.sourceUrl, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(s.activeByDefault, { vm.store.saveSkill(s.copy(activeByDefault = it)) })
-                            Spacer(Modifier.size(6.dp))
-                            Text("Aktif otomatis di percakapan baru", fontSize = 12.sp, modifier = Modifier.weight(1f))
-                        }
                         Row {
                             TextButton(onClick = { viewing = s }) { Text("Lihat isi") }
                             TextButton(onClick = { vm.installSkill(s.sourceUrl) }) { Text("Perbarui") }

@@ -65,7 +65,7 @@ fun NewChatScreen(vm: MainViewModel, onBack: () -> Unit, onCreated: (String) -> 
             TeamMember(roleId = "lens"),
         )
     }
-    val selectedSkills = remember { mutableStateListOf<String>().apply { addAll(skills.filter { it.activeByDefault }.map { it.id }) } }
+    val selectedSkills = remember { mutableStateListOf<String>() }
     var pick by remember { mutableStateOf<PickTarget?>(null) }
     var presetMenu by remember { mutableStateOf(false) }
     var savePresetDialog by remember { mutableStateOf(false) }
@@ -137,17 +137,9 @@ fun NewChatScreen(vm: MainViewModel, onBack: () -> Unit, onCreated: (String) -> 
                 }
             }
 
-            if (skills.isNotEmpty()) {
-                Text("Skill untuk percakapan ini", fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    skills.forEach { s ->
-                        FilterChip(
-                            selected = s.id in selectedSkills,
-                            onClick = { if (s.id in selectedSkills) selectedSkills.remove(s.id) else selectedSkills.add(s.id) },
-                            label = { Text(s.name + if (s.workflow != null) " ⚙️" else "") },
-                        )
-                    }
-                }
+            Text("Skill untuk percakapan ini", fontWeight = FontWeight.SemiBold)
+            SectionCard {
+                SkillSelector(skills, selectedSkills.toList()) { ids -> selectedSkills.clear(); selectedSkills.addAll(ids) }
             }
 
             val ready = if (mode == "solo") solo.model != null else team.size >= 2 && team.all { it.model != null }

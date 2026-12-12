@@ -264,19 +264,7 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
             onDismissRequest = { showSkills = false },
             title = { Text("Skill aktif di percakapan ini") },
             text = {
-                if (skills.isEmpty()) Text("Belum ada skill terpasang. Pasang dari menu Skill di beranda.")
-                else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    skills.forEach { s ->
-                        FilterChip(
-                            selected = s.id in conv.activeSkills,
-                            onClick = {
-                                val ids = if (s.id in conv.activeSkills) conv.activeSkills - s.id else conv.activeSkills + s.id
-                                vm.setActiveSkills(convId, ids)
-                            },
-                            label = { Text(s.name + if (s.workflow != null) " ⚙️" else "") },
-                        )
-                    }
-                }
+                SkillSelector(skills, conv.activeSkills) { ids -> vm.setActiveSkills(convId, ids) }
             },
             confirmButton = { TextButton(onClick = { showSkills = false }) { Text("Selesai") } },
         )
