@@ -247,17 +247,21 @@ fun StatsRow(s: Stats) {
         add("↓${fmtK(s.output)}")
         if (s.reasoning > 0) add("🧠${fmtK(s.reasoning)}")
         if (s.cached > 0) add("⚡${fmtK(s.cached)}")
-        add(String.format("%.0f tok/dtk", s.tps))
-        if (s.ttftMs > 0) add(String.format("TTFT %.1fs", s.ttftMs / 1000.0))
+        add(String.format("%.0f tok/s", s.tps))
+        if (s.ttftMs > 0) add(String.format("%.1fs", s.ttftMs / 1000.0))
         s.cost?.let { add(if (it == 0.0) "gratis" else fmtCost(it)) }
     }
+    // Ukuran huruf mengecil otomatis sampai semuanya muat dalam satu baris.
+    var size by remember(parts) { mutableStateOf(10f) }
     Text(
-        parts.joinToString("  ·  "),
-        fontSize = 10.sp,
+        parts.joinToString(" · "),
+        fontSize = size.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
         maxLines = 1,
         softWrap = false,
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        overflow = TextOverflow.Clip,
+        modifier = Modifier.fillMaxWidth(),
+        onTextLayout = { r -> if (r.hasVisualOverflow && size > 6.5f) size -= 0.5f },
     )
 }
 
