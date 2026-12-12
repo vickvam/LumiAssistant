@@ -67,7 +67,7 @@ fun ProvidersScreen(vm: MainViewModel, onBack: () -> Unit) {
 
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        topBar = { GradientHeader("Provider API", "OpenRouter, SinarCloud, dan lainnya", onBack = onBack) },
+        topBar = { GradientHeader("Provider API", onBack = onBack) },
         floatingActionButton = {
             FloatingActionButton(onClick = { adding = true }, containerColor = MaterialTheme.colorScheme.primary) {
                 Icon(Icons.Filled.Add, "Tambah")
@@ -189,7 +189,7 @@ fun SkillsScreen(vm: MainViewModel, onBack: () -> Unit) {
     var viewing by remember { mutableStateOf<Skill?>(null) }
     val installing = "skill_install" in busy
 
-    Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent, topBar = { GradientHeader("Skill & plugin", "Pasang langsung dari URL GitHub", onBack = onBack) }) { pad ->
+    Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent, topBar = { GradientHeader("Skill & plugin", onBack = onBack) }) { pad ->
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(12.dp),
@@ -205,10 +205,6 @@ fun SkillsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Button(onClick = { vm.installSkill(url) }, enabled = url.isNotBlank() && !installing) {
                                 Text(if (installing) "Memasang…" else "Pasang")
-                            }
-                            Spacer(Modifier.size(8.dp))
-                            OutlinedButton(onClick = { vm.installSkill(SkillInstaller.REA_URL) }, enabled = !installing) {
-                                Text("Pasang rea")
                             }
                         }
                         Text(

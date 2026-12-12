@@ -245,14 +245,14 @@ fun StatsRow(s: Stats) {
 // ------------------------------------------------------------------
 
 @Composable
-fun LocalImage(path: String, modifier: Modifier = Modifier, maxPx: Int = 1080, crop: Boolean = false) {
+fun LocalImage(path: String, modifier: Modifier = Modifier, maxPx: Int = 1080, crop: Boolean = false, keepRatio: Boolean = true) {
     var bmp by remember(path) { mutableStateOf<ImageBitmap?>(null) }
     val ratio = remember(path) {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, o)
         if (o.outWidth > 0 && o.outHeight > 0) o.outWidth.toFloat() / o.outHeight else 1f
     }
-    val sized = if (crop) modifier else modifier.aspectRatio(ratio.coerceIn(0.4f, 3f))
+    val sized = if (crop || !keepRatio) modifier else modifier.aspectRatio(ratio.coerceIn(0.4f, 3f))
     LaunchedEffect(path) {
         bmp = withContext(Dispatchers.IO) {
             try {

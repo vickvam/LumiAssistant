@@ -35,6 +35,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -474,15 +479,7 @@ private fun AssistantBubble(
 @Composable
 private fun ShareButton(path: String) {
     val ctx = LocalContext.current
-    TextButton(onClick = {
-        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", File(path))
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = Files.mimeOf(path)
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        ctx.startActivity(Intent.createChooser(intent, "Bagikan"))
-    }) { Text("↗ Bagikan") }
+    TextButton(onClick = { shareFile(ctx, path) }) { Text("↗ Bagikan") }
 }
 
 @Composable
@@ -505,7 +502,7 @@ private fun ProjectCard(vm: MainViewModel, conv: Conversation, m: Message, busy:
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
         )
         p.status?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimaryContainer) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { vm.downloadProjectZip(conv.id, m.id) }, enabled = "zip_${m.id}" !in busy) { Text("⬇ Unduh ZIP") }
             OutlinedButton(
                 onClick = { if (loggedIn) vm.pushProject(conv.id, m.id) else vm.toast("Login GitHub dulu di Pengaturan.") },
@@ -561,10 +558,11 @@ private fun InputBar(
             var attachMenu by remember { mutableStateOf(false) }
             Box {
                 Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                    Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), CircleShape)
                         .clickable { attachMenu = true },
                     contentAlignment = Alignment.Center,
-                ) { Text("＋", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary) }
+                ) { Icon(Icons.Filled.Add, "Lampiran", tint = MaterialTheme.colorScheme.onPrimaryContainer) }
                 DropdownMenu(
                     expanded = attachMenu, onDismissRequest = { attachMenu = false },
                     shape = RoundedCornerShape(18.dp),
@@ -605,14 +603,14 @@ private fun InputBar(
                         when {
                             isRunning -> Modifier.background(MaterialTheme.colorScheme.error)
                             canSend -> Modifier.background(LumiColors.gradient)
-                            else -> Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                            else -> Modifier.graphicsLayer(alpha = 0.45f).background(LumiColors.gradient)
                         }
                     )
                     .clickable(enabled = isRunning || canSend) { if (isRunning) onStop() else onSend() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (isRunning) Icon(Icons.Filled.Close, "Hentikan", tint = Color.White)
-                else Icon(Icons.AutoMirrored.Filled.Send, "Kirim", tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
+                else Icon(Icons.AutoMirrored.Filled.Send, "Kirim", tint = Color.White)
             }
         }
     }
@@ -667,28 +665,72 @@ private fun StatsDialog(vm: MainViewModel, conv: Conversation, onDismiss: () -> 
 private fun ImageViewer(vm: MainViewModel, path: String, onDismiss: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            LocalImage(
-                path,
-                Modifier.fillMaxSize()
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Column(Modifier.fillMaxSize().background(Color.Black)) {
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (scale > 1f) String.format("%.1fx", scale) else "Cubit atau ketuk 2x untuk zoom",
+                    color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f)).clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.Close, "Tutup", tint = Color.White) }
+            }
+            Box(
+                Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = {
+                            if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
+                        })
+                    }
                     .pointerInput(Unit) {
                         detectTransformGestures { _, pan, zoom, _ ->
                             scale = (scale * zoom).coerceIn(1f, 6f)
                             offset = if (scale == 1f) Offset.Zero else offset + pan
                         }
-                    }
-                    .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
-                maxPx = 2400,
-            )
-            Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x88000000))
-                    .windowInsetsPadding(WindowInsets.navigationBars).padding(8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    },
+                contentAlignment = Alignment.Center,
             ) {
-                TextButton(onClick = { vm.downloadImage(path) }) { Text("⬇ Unduh", color = Color.White) }
-                TextButton(onClick = onDismiss) { Text("Tutup", color = Color.White) }
+                LocalImage(
+                    path,
+                    Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
+                    maxPx = 2400, keepRatio = false,
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ViewerButton("⬇  Unduh", Modifier.weight(1f)) { vm.downloadImage(path) }
+                val ctx = LocalContext.current
+                ViewerButton("↗  Bagikan", Modifier.weight(1f)) { shareFile(ctx, path) }
             }
         }
     }
+}
+
+@Composable
+private fun ViewerButton(text: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.height(50.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.15f))
+            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = Color.White, fontWeight = FontWeight.SemiBold) }
+}
+
+private fun shareFile(ctx: android.content.Context, path: String) {
+    val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", File(path))
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = Files.mimeOf(path)
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    ctx.startActivity(Intent.createChooser(intent, "Bagikan"))
 }

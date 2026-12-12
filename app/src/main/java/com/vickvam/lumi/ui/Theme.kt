@@ -168,7 +168,7 @@ fun TextButton(
     val shape = RoundedCornerShape(50)
     val primary = MaterialTheme.colorScheme.primary
     androidx.compose.foundation.layout.Row(
-        modifier.padding(vertical = 3.dp)
+        modifier.padding(horizontal = 4.dp, vertical = 4.dp)
             .defaultMinSize(minHeight = 38.dp)
             .clip(shape)
             .background(primary.copy(alpha = if (enabled) 0.10f else 0.04f))
