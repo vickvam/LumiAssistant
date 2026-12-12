@@ -30,7 +30,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -82,10 +81,10 @@ fun NewChatScreen(vm: MainViewModel, onBack: () -> Unit, onCreated: (String) -> 
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ModeCard("✨", "Solo", "1 model", mode == "solo", Modifier.weight(1f)) { mode = "solo" }
-                ModeCard("👥", "Team", "2–10 model", mode == "team", Modifier.weight(1f)) { mode = "team" }
-            }
+            SegmentedPicker(
+                listOf("solo" to "✨  Solo · 1 model", "team" to "👥  Team · 2–10 model"),
+                selected = mode, onSelect = { mode = it },
+            )
 
             if (mode == "solo") {
                 SectionCard {

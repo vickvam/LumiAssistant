@@ -35,6 +35,7 @@ class RunManager(private val app: Application, private val store: AppStore, priv
         jobs[convId] = scope.launch {
             try {
                 if (conv.mode == "team") engine.runTeam(convId) else engine.runSolo(convId)
+                try { engine.maybeAutoTitle(convId) } catch (e: Exception) { if (e is CancellationException) throw e }
             } catch (e: CancellationException) {
                 store.editConversation(convId, persist = true) { c ->
                     c.copy(messages = c.messages.map { if (it.streaming) it.copy(streaming = false, liveTps = 0.0) else it })

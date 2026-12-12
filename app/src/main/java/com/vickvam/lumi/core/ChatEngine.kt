@@ -357,6 +357,37 @@ Balas HANYA dengan JSON di dalam blok ```json seperti ini:
         store.editConversation(convId, persist = true) { it.copy(updatedAt = System.currentTimeMillis()) }
     }
 
+    /** Buat judul percakapan singkat (2–4 kata) dengan AI setelah balasan pertama. */
+    suspend fun maybeAutoTitle(convId: String) {
+        val conv = store.conversation(convId) ?: return
+        if (conv.autoTitled) return
+        val firstUser = conv.messages.firstOrNull { it.role == "user" && it.content.isNotBlank() } ?: return
+        val ref = store.settings.value.summarizer ?: conv.members.firstOrNull { it.model != null }?.model ?: return
+        val title = try {
+            val t = target(ref)
+            val res = LlmClient.streamChat(
+                t.provider, t.key, null, ref.modelId,
+                listOf(
+                    msg("system", JsonPrimitive(
+                        "Buat judul percakapan yang sangat singkat, 2 sampai 4 kata, dalam bahasa pengguna. " +
+                            "Balas HANYA judulnya, tanpa tanda kutip, tanpa titik."
+                    )),
+                    msg("user", JsonPrimitive(firstUser.content.take(600))),
+                ),
+                "default",
+            ) {}
+            res.content.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+                ?.trim('"', '\'', '*', '#', '.', ' ')?.take(36)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        store.editConversation(convId, persist = true) {
+            it.copy(title = title?.takeIf { t -> t.isNotBlank() } ?: it.title, autoTitled = true)
+        }
+    }
+
     private fun parsePlan(text: String, workers: List<TeamMember>): List<Assignment> {
         return try {
             val a = text.indexOf('{')

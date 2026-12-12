@@ -133,7 +133,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (text.isBlank() && attachments.isEmpty()) return
         val userMsg = Message(role = "user", content = text.trim(), attachments = attachments)
         val title = if (conv.messages.isEmpty()) {
-            (text.lineSequence().firstOrNull()?.trim()?.take(40)?.ifBlank { null } ?: attachments.firstOrNull()?.name ?: "Percakapan baru")
+            (text.trim().split(Regex("\\s+")).take(4).joinToString(" ").take(32).ifBlank { null } ?: attachments.firstOrNull()?.name ?: "Percakapan baru")
         } else conv.title
         store.editConversation(convId, persist = true) {
             it.copy(messages = it.messages + userMsg, title = title, updatedAt = System.currentTimeMillis())

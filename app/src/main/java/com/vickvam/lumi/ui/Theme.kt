@@ -5,6 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.ui.geometry.Offset
@@ -114,7 +117,9 @@ fun AuroraBackground(content: @Composable () -> Unit) {
             blob(Color(0xFF8E9CFF), size.width * 1.0f, size.height * 0.30f, size.width * 0.75f)
             blob(Color(0xFF5FE1E8), size.width * 0.15f, size.height * 0.95f, size.width * 0.85f)
         }
-        content()
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+        ) { content() }
     }
 }
 
@@ -147,4 +152,59 @@ fun IconBadge(emoji: String, size: Dp = 40.dp, tint: Color? = null) {
             .background(if (tint != null) Brush.linearGradient(listOf(tint.copy(alpha = 0.25f), tint.copy(alpha = 0.12f))) else LumiColors.gradient),
         contentAlignment = Alignment.Center,
     ) { Text(emoji, fontSize = (size.value * 0.45f).sp) }
+}
+
+/**
+ * Tombol teks bergaya pil. Menggantikan TextButton bawaan di seluruh aplikasi
+ * supaya setiap tombol yang bisa ditekan punya bentuk yang jelas.
+ */
+@Composable
+fun TextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(50)
+    val primary = MaterialTheme.colorScheme.primary
+    androidx.compose.foundation.layout.Row(
+        modifier.padding(vertical = 3.dp)
+            .defaultMinSize(minHeight = 38.dp)
+            .clip(shape)
+            .background(primary.copy(alpha = if (enabled) 0.10f else 0.04f))
+            .border(1.dp, primary.copy(alpha = if (enabled) 0.22f else 0.08f), shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides primary.copy(alpha = if (enabled) 1f else 0.4f),
+        ) {
+            androidx.compose.material3.ProvideTextStyle(MaterialTheme.typography.labelLarge) { content() }
+        }
+    }
+}
+
+/** Kontrol geser dua pilihan (dipakai untuk Solo / Team, tema, dll). */
+@Composable
+fun SegmentedPicker(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Row(
+        modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), glassColor(), glassBorder()).padding(4.dp),
+    ) {
+        options.forEach { (key, label) ->
+            val sel = key == selected
+            androidx.compose.foundation.layout.Box(
+                Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(16.dp))
+                    .then(if (sel) Modifier.background(LumiColors.gradientH) else Modifier)
+                    .clickable { onSelect(key) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, fontSize = 14.sp,
+                    color = if (sel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }

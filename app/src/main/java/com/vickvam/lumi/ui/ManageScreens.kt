@@ -30,7 +30,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -282,11 +281,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Tampilan", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("system" to "Ikuti sistem", "light" to "☀️ Terang", "dark" to "🌙 Gelap").forEach { (k, label) ->
-                            FilterChip(selected = settings.theme == k, onClick = { vm.store.updateSettings { it.copy(theme = k) } }, label = { Text(label) })
-                        }
-                    }
+                    SegmentedPicker(
+                        listOf("system" to "Otomatis", "light" to "☀️ Terang", "dark" to "🌙 Gelap"),
+                        selected = settings.theme, onSelect = { k -> vm.store.updateSettings { it.copy(theme = k) } },
+                    )
                 }
             }
 

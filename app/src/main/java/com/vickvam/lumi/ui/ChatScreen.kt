@@ -51,7 +51,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -566,19 +565,24 @@ private fun InputBar(
                         .clickable { attachMenu = true },
                     contentAlignment = Alignment.Center,
                 ) { Text("＋", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary) }
-                DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Column { Text("📷  Kamera", fontWeight = FontWeight.Medium); Text("Foto langsung", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-                        onClick = { attachMenu = false; onCamera() },
-                    )
-                    DropdownMenuItem(
-                        text = { Column { Text("🖼️  Galeri", fontWeight = FontWeight.Medium); Text("Pilih foto", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-                        onClick = { attachMenu = false; onGallery() },
-                    )
-                    DropdownMenuItem(
-                        text = { Column { Text("📄  Dokumen", fontWeight = FontWeight.Medium); Text("File apa saja, tanpa batas ukuran", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-                        onClick = { attachMenu = false; onDocument() },
-                    )
+                DropdownMenu(
+                    expanded = attachMenu, onDismissRequest = { attachMenu = false },
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    listOf(
+                        Triple("📷", "Kamera", onCamera),
+                        Triple("🖼️", "Galeri", onGallery),
+                        Triple("📄", "Dokumen", onDocument),
+                    ).forEachIndexed { i, (icon, label, action) ->
+                        if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        DropdownMenuItem(
+                            leadingIcon = { IconBadge(icon, 34.dp) },
+                            text = { Text(label, fontWeight = FontWeight.Medium, fontSize = 15.sp) },
+                            onClick = { attachMenu = false; action() },
+                            modifier = Modifier.widthIn(min = 180.dp),
+                        )
+                    }
                 }
             }
             androidx.compose.material3.TextField(

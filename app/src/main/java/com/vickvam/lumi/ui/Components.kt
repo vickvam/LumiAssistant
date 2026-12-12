@@ -31,7 +31,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -198,13 +197,9 @@ fun ThinkingBox(reasoning: String, thinkingNow: Boolean, ms: Long, liveTps: Doub
             )
         }
         if (long) {
-            Text(
-                if (expanded) "Lihat lebih sedikit" else "Lihat lebih banyak",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 4.dp).clickable { expanded = !expanded; if (expanded) onExpand() },
-            )
+            TextButton(onClick = { expanded = !expanded; if (expanded) onExpand() }, modifier = Modifier.padding(top = 4.dp)) {
+                Text(if (expanded) "Lihat lebih sedikit" else "Lihat lebih banyak", fontSize = 12.sp)
+            }
         }
     }
 }

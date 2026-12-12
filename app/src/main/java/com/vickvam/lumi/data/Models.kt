@@ -141,6 +141,7 @@ data class Conversation(
     val summarizedUpTo: Int = 0,
     val repo: String? = null,
     val activeSkills: List<String> = emptyList(),
+    val autoTitled: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

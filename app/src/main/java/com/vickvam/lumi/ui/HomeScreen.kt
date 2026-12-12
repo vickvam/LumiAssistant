@@ -32,7 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -160,10 +159,7 @@ fun HomeScreen(
                     Column {
                         Text("✨  Percakapan baru", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Solo dengan 1 model, atau bentuk tim sampai 10 model AI.",
-                            color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp,
-                        )
+                        Text("Solo atau tim hingga 10 AI", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, maxLines = 1)
                         Spacer(Modifier.height(14.dp))
                         Box(
                             Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.25f))
