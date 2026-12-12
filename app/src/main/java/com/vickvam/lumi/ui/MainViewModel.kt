@@ -1,0 +1,331 @@
+package com.vickvam.lumi.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.vickvam.lumi.BuildConfig
+import com.vickvam.lumi.LumiApp
+import com.vickvam.lumi.api.DeviceCode
+import com.vickvam.lumi.api.GitHubClient
+import com.vickvam.lumi.api.LlmClient
+import com.vickvam.lumi.api.RepoFile
+import com.vickvam.lumi.core.Files
+import com.vickvam.lumi.core.ProjectParser
+import com.vickvam.lumi.core.SkillInstaller
+import com.vickvam.lumi.data.Attachment
+import com.vickvam.lumi.data.Conversation
+import com.vickvam.lumi.data.Message
+import com.vickvam.lumi.data.ModelInfo
+import com.vickvam.lumi.data.Provider
+import com.vickvam.lumi.data.TeamMember
+import com.vickvam.lumi.data.TeamPreset
+import com.vickvam.lumi.work.BuildWatchWorker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class LoginState(val code: DeviceCode? = null, val busy: Boolean = false, val error: String? = null)
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val lumi = app as LumiApp
+    val store = lumi.store
+    private val engine = lumi.engine
+
+    private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val toast = _toast.asSharedFlow()
+
+    private val _running = MutableStateFlow<Set<String>>(emptySet())
+    val running = _running.asStateFlow()
+
+    private val _busy = MutableStateFlow<Set<String>>(emptySet())
+    /** Kunci aksi yang sedang berjalan (push, unduh, dll) untuk indikator loading. */
+    val busy = _busy.asStateFlow()
+
+    private val _login = MutableStateFlow(LoginState())
+    val login = _login.asStateFlow()
+
+    private val jobs = mutableMapOf<String, Job>()
+    private var loginJob: Job? = null
+
+    fun toast(msg: String) { _toast.tryEmit(msg) }
+
+    private fun action(key: String, block: suspend () -> Unit) {
+        if (key in _busy.value) return
+        _busy.update { it + key }
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(e.message ?: "Terjadi kesalahan")
+            } finally {
+                _busy.update { it - key }
+            }
+        }
+    }
+
+    // ---------------- Provider ----------------
+    fun saveProvider(p: Provider, key: String?) {
+        store.upsertProvider(p, key)
+        refreshModels(p.id)
+    }
+
+    fun refreshModels(providerId: String) = action("models_$providerId") {
+        val p = store.provider(providerId) ?: return@action
+        val list = LlmClient.fetchModels(p, store.apiKey(p.id))
+        store.setModels(p.id, list)
+        toast("${p.name}: ${list.size} model ditemukan")
+    }
+
+    // ---------------- Percakapan ----------------
+    fun createConversation(mode: String, members: List<TeamMember>, skills: List<String>): String {
+        val c = Conversation(mode = mode, members = members, activeSkills = skills)
+        store.upsertConversation(c)
+        if (mode == "solo") store.updateSettings { it.copy(lastSoloModel = members.firstOrNull()?.model) }
+        return c.id
+    }
+
+    suspend fun importAttachments(uris: List<Uri>): List<Attachment> = uris.mapNotNull { uri ->
+        try {
+            Files.importUri(getApplication<Application>(), uri, store.mediaDir())
+        } catch (e: Exception) {
+            toast("Gagal membaca file: ${e.message}"); null
+        }
+    }
+
+    /** Peringatan batas model untuk lampiran (tanpa memblokir). */
+    fun attachmentWarnings(conv: Conversation, atts: List<Attachment>): List<String> {
+        val warnings = mutableListOf<String>()
+        val infos: List<Pair<String, ModelInfo?>> = conv.members.map { store.modelLabel(it.model) to store.model(it.model) }
+        if (atts.any { it.isImage }) {
+            infos.filter { it.second?.inputImage == false }.forEach { warnings += "${it.first} tidak bisa membaca gambar." }
+        }
+        val textChars = atts.filter { it.isText }.sumOf { it.size }
+        infos.forEach { (label, info) ->
+            val ctx = info?.contextLength ?: return@forEach
+            if (textChars / 3.5 > ctx * 0.5) warnings += "File terlalu besar untuk $label (konteks ${ctx / 1000}k token) — akan dipotong otomatis."
+        }
+        if (atts.any { !it.isImage && !it.isText && !it.isPdf }) {
+            warnings += "Ada file biner yang tidak bisa dibaca model langsung. Aktifkan skill seperti rea untuk menganalisisnya di GitHub."
+        }
+        if (atts.any { it.isPdf } && conv.members.any { store.provider(it.model?.providerId)?.let { p -> !LlmClient.isOpenRouter(p) } == true }) {
+            warnings += "PDF hanya dikirim langsung untuk provider OpenRouter."
+        }
+        return warnings.distinct()
+    }
+
+    fun send(convId: String, text: String, attachments: List<Attachment>) {
+        if (convId in _running.value) return
+        val conv = store.conversation(convId) ?: return
+        if (text.isBlank() && attachments.isEmpty()) return
+        val userMsg = Message(role = "user", content = text.trim(), attachments = attachments)
+        val title = if (conv.messages.isEmpty()) {
+            (text.lineSequence().firstOrNull()?.trim()?.take(40)?.ifBlank { null } ?: attachments.firstOrNull()?.name ?: "Percakapan baru")
+        } else conv.title
+        store.editConversation(convId, persist = true) {
+            it.copy(messages = it.messages + userMsg, title = title, updatedAt = System.currentTimeMillis())
+        }
+        runEngine(convId)
+    }
+
+    /** Minta AI menjelaskan hasil skill yang baru masuk. */
+    fun continueConversation(convId: String) = runEngine(convId)
+
+    private fun runEngine(convId: String) {
+        val conv = store.conversation(convId) ?: return
+        _running.update { it + convId }
+        jobs[convId] = viewModelScope.launch {
+            try {
+                if (conv.mode == "team") engine.runTeam(convId) else engine.runSolo(convId)
+            } catch (e: CancellationException) {
+                store.editConversation(convId, persist = true) { c ->
+                    c.copy(messages = c.messages.map { if (it.streaming) it.copy(streaming = false) else it })
+                }
+            } catch (e: Exception) {
+                toast(e.message ?: "Gagal")
+                store.editConversation(convId, persist = true) { c ->
+                    c.copy(messages = c.messages.map { if (it.streaming) it.copy(streaming = false, error = e.message) else it })
+                }
+            } finally {
+                _running.update { it - convId }
+                jobs.remove(convId)
+            }
+        }
+    }
+
+    fun stop(convId: String) { jobs[convId]?.cancel() }
+
+    fun renameConversation(convId: String, title: String) =
+        store.editConversation(convId, persist = true) { it.copy(title = title) }
+
+    fun setActiveSkills(convId: String, ids: List<String>) =
+        store.editConversation(convId, persist = true) { it.copy(activeSkills = ids) }
+
+    fun deleteConversation(convId: String, deleteRepo: Boolean) = action("delete_$convId") {
+        stop(convId)
+        val conv = store.conversation(convId) ?: return@action
+        val repo = conv.repo
+        if (deleteRepo && repo != null) {
+            val token = store.githubToken ?: throw IllegalStateException("Login GitHub dulu untuk menghapus repo.")
+            GitHubClient.deleteRepo(token, repo)
+            toast("Repo $repo dihapus")
+        }
+        store.deleteConversation(convId)
+    }
+
+    // ---------------- Unduhan (hanya saat user menekan) ----------------
+    private fun stamp() = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+    fun downloadImage(path: String) = action("dl_$path") {
+        val f = File(path)
+        val saved = Files.saveToDownloads(getApplication<Application>(), f, "Lumi_${stamp()}.${f.extension.ifEmpty { "png" }}")
+        toast("Tersimpan di $saved")
+    }
+
+    fun downloadAttachment(a: Attachment) = action("dl_${a.path}") {
+        val saved = Files.saveToDownloads(getApplication<Application>(), File(a.path), a.name, a.mime)
+        toast("Tersimpan di $saved")
+    }
+
+    fun downloadProjectZip(convId: String, msgId: String) = action("zip_$msgId") {
+        val conv = store.conversation(convId) ?: return@action
+        val files = engine.projectFiles(conv, msgId)
+        val tmp = File(getApplication<Application>().cacheDir, "proyek_${stamp()}.zip")
+        Files.zip(files.map { it.first to it.second.toByteArray() }, tmp)
+        val saved = Files.saveToDownloads(getApplication<Application>(), tmp, "${ProjectParser.slug(conv.title)}_${stamp()}.zip", "application/zip")
+        tmp.delete()
+        toast("Tersimpan di $saved")
+    }
+
+    fun downloadApk(convId: String, msgId: String) = action("apk_$msgId") {
+        val msg = store.conversation(convId)?.messages?.firstOrNull { it.id == msgId } ?: return@action
+        val url = msg.project?.apkUrl ?: return@action
+        val tmp = File(getApplication<Application>().cacheDir, "app_${stamp()}.apk")
+        GitHubClient.downloadTo(url, store.githubToken, tmp)
+        val name = url.substringAfterLast('/').ifEmpty { "app.apk" }
+        val saved = Files.saveToDownloads(getApplication<Application>(), tmp, name, "application/vnd.android.package-archive")
+        tmp.delete()
+        toast("APK tersimpan di $saved")
+    }
+
+    // ---------------- GitHub: repo per proyek ----------------
+    private suspend fun ensureRepo(conv: Conversation): Pair<String, String> {
+        val token = store.githubToken ?: throw IllegalStateException("Login GitHub dulu di Pengaturan.")
+        conv.repo?.let { return token to it }
+        val name = "lumi-${ProjectParser.slug(conv.title)}-${conv.id.take(4)}"
+        val repo = GitHubClient.createRepo(token, name, "Dibuat oleh Lumi Assistant: ${conv.title}")
+        store.editConversation(conv.id, persist = true) { it.copy(repo = repo) }
+        return token to repo
+    }
+
+    fun pushProject(convId: String, msgId: String) = action("push_$msgId") {
+        val conv = store.conversation(convId) ?: return@action
+        val files = engine.projectFiles(conv, msgId)
+        if (files.isEmpty()) throw IllegalStateException("Tidak ada file proyek di pesan ini.")
+        val (token, repo) = ensureRepo(conv)
+        val android = ProjectParser.isAndroid(files)
+        val repoFiles = files.map { RepoFile(it.first, it.second.toByteArray()) }.toMutableList()
+        if (android) repoFiles += RepoFile(".github/workflows/lumi-build.yml", ProjectParser.ANDROID_WORKFLOW.toByteArray())
+        if (files.none { it.first.equals("README.md", true) }) {
+            repoFiles += RepoFile("README.md", "# ${conv.title}\n\nProyek ini dibuat dengan Lumi Assistant.\n".toByteArray())
+        }
+        GitHubClient.pushFiles(token, repo, repoFiles, "Lumi: perbarui proyek (${files.size} file)")
+        store.editMessage(convId, msgId) {
+            it.copy(project = it.project?.copy(
+                repo = repo,
+                status = if (android) "⏳ Sedang dibangun di GitHub Actions…" else "✅ Ter-push ke GitHub",
+                apkUrl = null,
+            ))
+        }
+        store.persistConversation(convId)
+        if (android) BuildWatchWorker.enqueue(getApplication<Application>(), repo, convId, msgId, "build")
+        toast("Proyek di-push ke $repo")
+    }
+
+    fun runSkill(convId: String, msgId: String, skillId: String) = action("skill_$msgId") {
+        val conv = store.conversation(convId) ?: return@action
+        val msg = conv.messages.firstOrNull { it.id == msgId } ?: return@action
+        val skill = store.skills.value.firstOrNull { it.id == skillId } ?: return@action
+        val wf = skill.workflow ?: throw IllegalStateException("Skill ini tidak punya workflow GitHub.")
+        if (msg.attachments.isEmpty()) throw IllegalStateException("Lampirkan file dulu untuk dianalisis.")
+        val (token, repo) = ensureRepo(conv)
+        val files = msg.attachments.map { a -> RepoFile("input/${a.name}", File(a.path).readBytes()) } +
+            RepoFile(".github/workflows/lumi-skill-${ProjectParser.slug(skill.name)}.yml", wf.toByteArray())
+        GitHubClient.pushFiles(token, repo, files, "Lumi: jalankan skill ${skill.name}")
+        store.editMessage(convId, msgId) { it.copy(skillRun = "⏳ ${skill.name} berjalan di GitHub Actions…") }
+        store.persistConversation(convId)
+        BuildWatchWorker.enqueue(getApplication<Application>(), repo, convId, msgId, "skill", skill.name)
+        toast("${skill.name} dijalankan di $repo")
+    }
+
+    // ---------------- GitHub login ----------------
+    fun clientId(): String = store.settings.value.githubClientId.ifBlank { BuildConfig.GITHUB_CLIENT_ID }
+
+    fun startLogin() {
+        val cid = clientId()
+        if (cid.isBlank()) {
+            _login.value = LoginState(error = "Isi dulu Client ID OAuth App GitHub."); return
+        }
+        _login.value = LoginState(busy = true)
+        loginJob?.cancel()
+        loginJob = viewModelScope.launch {
+            try {
+                val code = GitHubClient.startDeviceFlow(cid)
+                _login.value = LoginState(code = code, busy = true)
+                val token = GitHubClient.pollToken(cid, code)
+                val user = GitHubClient.currentUser(token)
+                store.githubToken = token
+                store.updateSettings { it.copy(githubLogin = user) }
+                _login.value = LoginState()
+                toast("Masuk sebagai $user")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _login.value = LoginState(error = e.message)
+            }
+        }
+    }
+
+    fun cancelLogin() {
+        loginJob?.cancel()
+        _login.value = LoginState()
+    }
+
+    fun logout() {
+        store.githubToken = null
+        store.updateSettings { it.copy(githubLogin = null) }
+    }
+
+    // ---------------- Skill ----------------
+    fun installSkill(url: String) = action("skill_install") {
+        val skills = SkillInstaller.install(url, store.githubToken)
+        skills.forEach { store.saveSkill(it) }
+        toast("Terpasang: ${skills.joinToString { it.name }}")
+    }
+
+    // ---------------- Preset ----------------
+    fun savePreset(name: String, members: List<TeamMember>) {
+        store.savePreset(TeamPreset(name = name, members = members))
+        toast("Preset \"$name\" disimpan")
+    }
+
+    fun clearCache() = action("clear_cache") {
+        File(getApplication<Application>().cacheDir.absolutePath).listFiles()?.forEach { it.deleteRecursively() }
+        val used = store.conversations.value.flatMap { c ->
+            c.messages.flatMap { m -> m.images + m.attachments.map { it.path } }
+        }.toSet()
+        store.mediaDir().listFiles()?.filter { it.absolutePath !in used }?.forEach { it.delete() }
+        toast("Cache dibersihkan")
+    }
+}

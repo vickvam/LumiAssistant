@@ -1,0 +1,387 @@
+package com.vickvam.lumi.ui
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vickvam.lumi.data.ModelInfo
+import com.vickvam.lumi.data.ModelRef
+import com.vickvam.lumi.data.Stats
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+// ------------------------------------------------------------------
+// Markdown sederhana
+// ------------------------------------------------------------------
+
+private sealed class Block {
+    data class Text(val text: String) : Block()
+    data class Code(val header: String, val code: String) : Block()
+}
+
+private fun splitBlocks(src: String): List<Block> {
+    val out = mutableListOf<Block>()
+    var rest = src
+    while (true) {
+        val start = rest.indexOf("```")
+        if (start < 0) { if (rest.isNotEmpty()) out += Block.Text(rest); break }
+        if (start > 0) out += Block.Text(rest.substring(0, start))
+        val afterFence = rest.substring(start + 3)
+        val nl = afterFence.indexOf('\n')
+        val header = if (nl >= 0) afterFence.substring(0, nl).trim() else afterFence.trim()
+        val body = if (nl >= 0) afterFence.substring(nl + 1) else ""
+        val end = body.indexOf("```")
+        if (end < 0) { out += Block.Code(header, body); break }
+        out += Block.Code(header, body.substring(0, end).trimEnd('\n'))
+        rest = body.substring(end + 3).trimStart('\n')
+    }
+    return out
+}
+
+private fun inline(line: String, codeBg: Color): AnnotatedString = buildAnnotatedString {
+    val regex = Regex("(\\*\\*[^*]+\\*\\*|`[^`]+`|\\*[^*\\s][^*]*\\*)")
+    var last = 0
+    regex.findAll(line).forEach { m ->
+        append(line.substring(last, m.range.first))
+        val t = m.value
+        when {
+            t.startsWith("**") -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(t.removeSurrounding("**")) }
+            t.startsWith("`") -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)) { append(t.removeSurrounding("`")) }
+            else -> withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { append(t.removeSurrounding("*")) }
+        }
+        last = m.range.last + 1
+    }
+    append(line.substring(last))
+}
+
+@Composable
+fun MarkdownText(text: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+    val codeBg = MaterialTheme.colorScheme.surfaceVariant
+    val clipboard = LocalClipboardManager.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        splitBlocks(text).forEach { b ->
+            when (b) {
+                is Block.Text -> {
+                    val lines = b.text.trim('\n').lines()
+                    if (lines.any { it.isNotBlank() }) SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            lines.forEach { raw ->
+                                val l = raw.trimEnd()
+                                when {
+                                    l.startsWith("### ") -> Text(inline(l.removePrefix("### "), codeBg), color = color, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                    l.startsWith("## ") -> Text(inline(l.removePrefix("## "), codeBg), color = color, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                                    l.startsWith("# ") -> Text(inline(l.removePrefix("# "), codeBg), color = color, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                                    l.trimStart().startsWith("- ") || l.trimStart().startsWith("* ") ->
+                                        Text(inline("•  " + l.trimStart().drop(2), codeBg), color = color, modifier = Modifier.padding(start = 6.dp))
+                                    l.isBlank() -> Spacer(Modifier.size(4.dp))
+                                    else -> Text(inline(l, codeBg), color = color, lineHeight = 21.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                is Block.Code -> Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(codeBg)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            b.header.removePrefix("file:").ifEmpty { "kode" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(b.code)) }) { Text("Salin", fontSize = 12.sp) }
+                    }
+                    SelectionContainer {
+                        Text(
+                            b.code,
+                            fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp,
+                            color = color,
+                            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------
+// Kotak pikiran model
+// ------------------------------------------------------------------
+
+@Composable
+fun ThinkingBox(reasoning: String, thinkingNow: Boolean, ms: Long) {
+    var expanded by remember { mutableStateOf(false) }
+    val long = reasoning.length > 300 || reasoning.count { it == '\n' } > 4
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (thinkingNow) {
+                CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                Spacer(Modifier.width(6.dp))
+            }
+            val secs = ms / 1000
+            Text(
+                if (thinkingNow) "Berpikir…" + (if (secs > 0) " ${secs} dtk" else "")
+                else "💭 Proses berpikir" + (if (secs > 0) " · ${secs} dtk" else ""),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Spacer(Modifier.size(4.dp))
+        val shown = if (!expanded && long && thinkingNow) "…" + reasoning.takeLast(300) else reasoning.trim()
+        SelectionContainer {
+            Text(
+                shown,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (expanded) Int.MAX_VALUE else 5,
+                overflow = TextOverflow.Ellipsis,
+                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+            )
+        }
+        if (long) {
+            Text(
+                if (expanded) "Lihat lebih sedikit" else "Lihat lebih banyak",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp).clickable { expanded = !expanded },
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------
+// Statistik token
+// ------------------------------------------------------------------
+
+fun fmtK(n: Int): String = if (n >= 1000) String.format("%.1fk", n / 1000.0) else n.toString()
+
+fun fmtCost(c: Double): String = if (c < 0.01) String.format("$%.5f", c) else String.format("$%.3f", c)
+
+@Composable
+fun StatsRow(s: Stats) {
+    val items = buildList {
+        add("↑ ${fmtK(s.input)} input")
+        add("↓ ${fmtK(s.output)} output")
+        if (s.reasoning > 0) add("🧠 ${fmtK(s.reasoning)}")
+        if (s.cached > 0) add("⚡ cache ${fmtK(s.cached)}")
+        add(String.format("%.1f tok/dtk", s.tps))
+        if (s.ttftMs > 0) add(String.format("TTFT %.1f dtk", s.ttftMs / 1000.0))
+        s.cost?.let { add(fmtCost(it)) }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        items.forEach { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)) }
+    }
+}
+
+// ------------------------------------------------------------------
+// Gambar lokal
+// ------------------------------------------------------------------
+
+@Composable
+fun LocalImage(path: String, modifier: Modifier = Modifier, maxPx: Int = 1080, crop: Boolean = false) {
+    var bmp by remember(path) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(path) {
+        bmp = withContext(Dispatchers.IO) {
+            try {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, opts)
+                var sample = 1
+                while (opts.outWidth / sample > maxPx || opts.outHeight / sample > maxPx) sample *= 2
+                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+    val b = bmp
+    if (b != null) {
+        Image(b, contentDescription = File(path).name, modifier = modifier, contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
+    } else {
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
+    }
+}
+
+// ------------------------------------------------------------------
+// Pemilih model
+// ------------------------------------------------------------------
+
+@Composable
+fun ModelBadges(m: ModelInfo) {
+    val items = buildList {
+        if (m.supportsReasoning == true) add("🧠 effort")
+        if (m.inputImage) add("👁 baca gambar")
+        if (m.outputImage) add("🎨 buat gambar")
+        m.contextLength?.let { add("${it / 1000}k ctx") }
+        m.promptPrice?.let { p -> if (p == 0.0) add("gratis") }
+    }
+    if (items.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items.forEach {
+                Text(
+                    it, fontSize = 10.sp, color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ModelPickerDialog(
+    vm: MainViewModel,
+    title: String,
+    allowNone: Boolean = false,
+    onPick: (ModelRef?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val providers by vm.store.providers.collectAsState()
+    val models by vm.store.models.collectAsState()
+    val busy by vm.busy.collectAsState()
+    var pid by remember { mutableStateOf(providers.firstOrNull()?.id) }
+    var query by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                if (providers.isEmpty()) {
+                    Text("Belum ada provider. Tambahkan dulu di menu Provider (OpenRouter, SinarCloud, dll).")
+                    return@Column
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    providers.forEach { p ->
+                        FilterChip(selected = pid == p.id, onClick = { pid = p.id }, label = { Text(p.name) })
+                    }
+                }
+                OutlinedTextField(
+                    query, { query = it }, singleLine = true, placeholder = { Text("Cari model…") },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                )
+                val list = models[pid].orEmpty().filter {
+                    query.isBlank() || it.name.contains(query, true) || it.id.contains(query, true)
+                }
+                if (models[pid].isNullOrEmpty()) {
+                    val loading = "models_$pid" in busy
+                    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (loading) CircularProgressIndicator() else {
+                            Text("Daftar model belum diambil.")
+                            TextButton(onClick = { pid?.let { vm.refreshModels(it) } }) { Text("Ambil daftar model") }
+                        }
+                    }
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                        if (allowNone) item {
+                            Text(
+                                "— Tanpa model —",
+                                modifier = Modifier.fillMaxWidth().clickable { onPick(null) }.padding(vertical = 12.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            HorizontalDivider()
+                        }
+                        items(list, key = { it.id }) { m ->
+                            Column(
+                                Modifier.fillMaxWidth().clickable { onPick(ModelRef(pid!!, m.id)) }.padding(vertical = 8.dp)
+                            ) {
+                                Text(m.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(m.id, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.size(2.dp))
+                                ModelBadges(m)
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup") } },
+    )
+}
+
+@Composable
+fun EffortSelector(info: ModelInfo?, value: String, onChange: (String) -> Unit) {
+    if (info?.supportsReasoning == true) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Effort", style = MaterialTheme.typography.labelMedium)
+            listOf("default" to "Bawaan", "low" to "Low", "medium" to "Medium", "high" to "High").forEach { (k, label) ->
+                FilterChip(selected = value == k, onClick = { onChange(k) }, label = { Text(label, fontSize = 12.sp) })
+            }
+        }
+    } else {
+        Text(
+            "Effort: bawaan model",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            .padding(14.dp)
+    ) { content() }
+}

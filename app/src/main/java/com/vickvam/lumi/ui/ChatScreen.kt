@@ -1,0 +1,583 @@
+package com.vickvam.lumi.ui
+
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import com.vickvam.lumi.core.Files
+import com.vickvam.lumi.core.Roles
+import com.vickvam.lumi.data.Attachment
+import com.vickvam.lumi.data.Conversation
+import com.vickvam.lumi.data.Message
+import com.vickvam.lumi.data.MsgKind
+import com.vickvam.lumi.data.Stats
+import kotlinx.coroutines.launch
+import java.io.File
+
+@Composable
+fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
+    val conversations by vm.store.conversations.collectAsState()
+    val conv = conversations.firstOrNull { it.id == convId }
+    if (conv == null) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
+    val running by vm.running.collectAsState()
+    val busy by vm.busy.collectAsState()
+    val skills by vm.store.skills.collectAsState()
+    val isRunning = convId in running
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    var input by remember { mutableStateOf("") }
+    val pending = remember { mutableStateListOf<Attachment>() }
+    var importing by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
+    var showSkills by remember { mutableStateOf(false) }
+    var showSummary by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var viewer by remember { mutableStateOf<String?>(null) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            importing = true
+            scope.launch {
+                pending.addAll(vm.importAttachments(uris))
+                importing = false
+            }
+        }
+    }
+
+    val lastLen = conv.messages.lastOrNull()?.let { it.content.length + it.reasoning.length } ?: 0
+    LaunchedEffect(conv.messages.size) {
+        if (conv.messages.isNotEmpty()) listState.animateScrollToItem(listState.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+    }
+    LaunchedEffect(lastLen) {
+        val info = listState.layoutInfo
+        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+        if (isRunning && lastVisible >= info.totalItemsCount - 1) {
+            listState.scrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0), Int.MAX_VALUE / 2)
+        }
+    }
+
+    val subtitle = if (conv.mode == "team") "Team · ${conv.members.size} model" else vm.store.modelLabel(conv.members.firstOrNull()?.model)
+    val actionSkills = skills.filter { it.id in conv.activeSkills && it.workflow != null }
+
+    Scaffold(
+        topBar = {
+            GradientHeader(conv.title, subtitle, onBack = onBack) {
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = Color.White) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("📊 Statistik token") }, onClick = { showStats = true; menu = false })
+                        DropdownMenuItem(text = { Text("🧩 Skill percakapan") }, onClick = { showSkills = true; menu = false })
+                        if (conv.summary != null) DropdownMenuItem(text = { Text("📝 Lihat rangkuman") }, onClick = { showSummary = true; menu = false })
+                        if (conv.repo != null) {
+                            val uri = LocalUriHandler.current
+                            DropdownMenuItem(text = { Text("🐙 Buka repo GitHub") }, onClick = { uri.openUri("https://github.com/${conv.repo}"); menu = false })
+                        }
+                        DropdownMenuItem(text = { Text("🗑️ Hapus percakapan", color = MaterialTheme.colorScheme.error) }, onClick = { confirmDelete = true; menu = false })
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            InputBar(
+                vm, conv, input, { input = it }, pending, importing, isRunning,
+                onAttach = { picker.launch(arrayOf("*/*")) },
+                onSend = {
+                    vm.send(convId, input, pending.toList())
+                    input = ""; pending.clear()
+                },
+                onStop = { vm.stop(convId) },
+            )
+        },
+    ) { pad ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(pad),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (conv.messages.isEmpty()) item {
+                EmptyChatHint(conv)
+            }
+            itemsIndexed(conv.messages, key = { _, m -> m.id }) { index, m ->
+                Column {
+                    if (conv.summary != null && index == conv.summarizedUpTo && index > 0) {
+                        SummaryDivider { showSummary = true }
+                        Spacer(Modifier.size(10.dp))
+                    }
+                    when {
+                        m.kind == MsgKind.TOOL_RESULT -> ToolResultCard(
+                            m, isLast = index == conv.messages.lastIndex && !isRunning,
+                            onExplain = { vm.continueConversation(convId) },
+                        )
+                        m.role == "user" -> UserBubble(vm, m, actionSkills.map { it.id to it.name }, busy, onRunSkill = { sid -> vm.runSkill(convId, m.id, sid) }, onView = { viewer = it })
+                        else -> AssistantBubble(vm, conv, m, busy, onView = { viewer = it })
+                    }
+                }
+            }
+        }
+    }
+
+    if (showStats) StatsDialog(vm, conv) { showStats = false }
+    if (showSummary) AlertDialog(
+        onDismissRequest = { showSummary = false },
+        title = { Text("Rangkuman percakapan") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { MarkdownText(conv.summary ?: "-") } },
+        confirmButton = { TextButton(onClick = { showSummary = false }) { Text("Tutup") } },
+    )
+    if (showSkills) {
+        AlertDialog(
+            onDismissRequest = { showSkills = false },
+            title = { Text("Skill aktif di percakapan ini") },
+            text = {
+                if (skills.isEmpty()) Text("Belum ada skill terpasang. Pasang dari menu Skill di beranda.")
+                else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    skills.forEach { s ->
+                        FilterChip(
+                            selected = s.id in conv.activeSkills,
+                            onClick = {
+                                val ids = if (s.id in conv.activeSkills) conv.activeSkills - s.id else conv.activeSkills + s.id
+                                vm.setActiveSkills(convId, ids)
+                            },
+                            label = { Text(s.name + if (s.workflow != null) " ⚙️" else "") },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSkills = false }) { Text("Selesai") } },
+        )
+    }
+    if (confirmDelete) DeleteConversationDialog(vm, conv) { confirmDelete = false }
+    viewer?.let { path -> ImageViewer(vm, path) { viewer = null } }
+}
+
+@Composable
+private fun EmptyChatHint(conv: Conversation) {
+    Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        LumiLogo(72.dp)
+        Spacer(Modifier.size(12.dp))
+        if (conv.mode == "team") {
+            Text("Tim siap bekerja", fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.size(6.dp))
+            Text(
+                conv.members.joinToString("  ") { Roles.byId(it.roleId).let { r -> "${r.emoji} ${r.name}" } },
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+            )
+        } else {
+            Text("Mau ngobrol apa hari ini?", fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun SummaryDivider(onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.weight(1f))
+        Text(
+            "  📝 Percakapan sebelumnya dirangkum · lihat  ",
+            fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+        )
+        HorizontalDivider(Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun AttachmentChips(atts: List<Attachment>, light: Boolean, onView: (String) -> Unit, onRemove: ((Attachment) -> Unit)? = null) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        atts.forEach { a ->
+            if (a.isImage) {
+                Box {
+                    LocalImage(a.path, Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).clickable { onView(a.path) }, maxPx = 300, crop = true)
+                    if (onRemove != null) Text(
+                        "✕", color = Color.White, fontSize = 12.sp,
+                        modifier = Modifier.align(Alignment.TopEnd).clip(CircleShape).background(Color(0x99000000))
+                            .clickable { onRemove(a) }.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.clip(RoundedCornerShape(10.dp))
+                        .background(if (light) Color.White.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "📄 ${a.name} · ${Files.humanSize(a.size)}",
+                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (light) Color.White else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.widthIn(max = 220.dp),
+                    )
+                    if (onRemove != null) Text(" ✕", fontSize = 12.sp, modifier = Modifier.clickable { onRemove(a) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserBubble(
+    vm: MainViewModel,
+    m: Message,
+    actionSkills: List<Pair<String, String>>,
+    busy: Set<String>,
+    onRunSkill: (String) -> Unit,
+    onView: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Column(
+            Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
+                .background(LumiColors.gradientH).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (m.attachments.isNotEmpty()) AttachmentChips(m.attachments, light = true, onView = onView)
+            if (m.content.isNotBlank()) Text(m.content, color = Color.White)
+        }
+        if (m.attachments.isNotEmpty() && actionSkills.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                actionSkills.forEach { (id, name) ->
+                    TextButton(onClick = { onRunSkill(id) }, enabled = "skill_${m.id}" !in busy) {
+                        Text("⚙️ Jalankan $name di GitHub", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        m.skillRun?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (m.attachments.any { !it.isImage }) {
+            Row {
+                m.attachments.filter { !it.isImage }.forEach { a ->
+                    TextButton(onClick = { vm.downloadAttachment(a) }) { Text("⬇ ${a.name.take(18)}", fontSize = 11.sp) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolResultCard(m: Message, isLast: Boolean, onExplain: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    SectionCard {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("📦 Hasil dari GitHub Actions", fontWeight = FontWeight.SemiBold)
+            Text(
+                if (expanded) m.content else m.content.take(500),
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (expanded) Int.MAX_VALUE else 8, overflow = TextOverflow.Ellipsis,
+            )
+            Row {
+                TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Lihat lebih sedikit" else "Lihat lebih banyak") }
+                if (isLast) TextButton(onClick = onExplain) { Text("Minta AI menjelaskan") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantBubble(vm: MainViewModel, conv: Conversation, m: Message, busy: Set<String>, onView: (String) -> Unit) {
+    val role = Roles.byId(m.authorRole)
+    val isFinal = m.kind == MsgKind.FINAL
+    val shape = RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(if (isFinal) 1.5.dp else 1.dp, if (isFinal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(26.dp).clip(CircleShape).background(Color(role.colorHex).copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) { Text(role.emoji, fontSize = 13.sp) }
+            Spacer(Modifier.size(8.dp))
+            Column(Modifier.weight(1f)) {
+                val label = when (m.kind) {
+                    MsgKind.PLAN -> "${role.name} · Rencana"
+                    MsgKind.FINAL -> "${role.name} · Jawaban akhir"
+                    else -> role.name
+                }
+                Text(label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color(role.colorHex))
+                m.modelLabel?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+        if (m.reasoning.isNotBlank()) {
+            ThinkingBox(m.reasoning, thinkingNow = m.streaming && m.content.isEmpty(), ms = m.reasoningMs)
+        }
+        if (m.content.isNotEmpty()) {
+            MarkdownText(m.content)
+        } else if (m.streaming && m.reasoning.isEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(8.dp))
+                Text(if (m.kind == MsgKind.PLAN) "Menyusun rencana…" else "Mengetik…", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        m.images.forEach { path ->
+            Column {
+                LocalImage(path, Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(12.dp)).clickable { onView(path) })
+                Row {
+                    TextButton(onClick = { vm.downloadImage(path) }, enabled = "dl_$path" !in busy) { Text("⬇ Unduh") }
+                    ShareButton(path)
+                }
+            }
+        }
+        m.error?.let { Text("⚠️ $it", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        m.project?.let { ProjectCard(vm, conv, m, busy) }
+        m.stats?.let { StatsRow(it) }
+    }
+}
+
+@Composable
+private fun ShareButton(path: String) {
+    val ctx = LocalContext.current
+    TextButton(onClick = {
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", File(path))
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = Files.mimeOf(path)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(Intent.createChooser(intent, "Bagikan"))
+    }) { Text("↗ Bagikan") }
+}
+
+@Composable
+private fun ProjectCard(vm: MainViewModel, conv: Conversation, m: Message, busy: Set<String>) {
+    val p = m.project ?: return
+    val loggedIn = vm.store.settings.collectAsState().value.githubLogin != null
+    val uri = LocalUriHandler.current
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            "📦 Proyek · ${p.fileCount} file" + if (p.isAndroid) " · Android" else "",
+            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        Text(
+            "Belum ada yang diunduh. Pilih aksi di bawah.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+        )
+        p.status?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { vm.downloadProjectZip(conv.id, m.id) }, enabled = "zip_${m.id}" !in busy) { Text("⬇ Unduh ZIP") }
+            OutlinedButton(
+                onClick = { if (loggedIn) vm.pushProject(conv.id, m.id) else vm.toast("Login GitHub dulu di Pengaturan.") },
+                enabled = "push_${m.id}" !in busy,
+            ) {
+                Text(
+                    when {
+                        "push_${m.id}" in busy -> "Mengirim…"
+                        p.isAndroid -> "🐙 Push & build APK"
+                        else -> "🐙 Push ke GitHub"
+                    }
+                )
+            }
+            if (p.apkUrl != null) {
+                OutlinedButton(onClick = { vm.downloadApk(conv.id, m.id) }, enabled = "apk_${m.id}" !in busy) { Text("⬇ Unduh APK") }
+            }
+            p.repo?.let { r -> TextButton(onClick = { uri.openUri("https://github.com/$r") }) { Text("Buka repo") } }
+        }
+    }
+}
+
+@Composable
+private fun InputBar(
+    vm: MainViewModel,
+    conv: Conversation,
+    input: String,
+    onInput: (String) -> Unit,
+    pending: MutableList<Attachment>,
+    importing: Boolean,
+    isRunning: Boolean,
+    onAttach: () -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+            .windowInsetsPadding(WindowInsets.navigationBars).imePadding()
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        if (pending.isNotEmpty() || importing) {
+            AttachmentChips(pending, light = false, onView = {}, onRemove = { pending.remove(it) })
+            if (importing) Text("Menyalin file…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            vm.attachmentWarnings(conv, pending).forEach {
+                Text("⚠️ $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+            }
+            Spacer(Modifier.size(6.dp))
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            IconButton(onClick = onAttach) { Text("📎", fontSize = 20.sp) }
+            OutlinedTextField(
+                value = input,
+                onValueChange = onInput,
+                modifier = Modifier.weight(1f).heightIn(max = 160.dp),
+                placeholder = { Text(if (conv.mode == "team") "Beri tugas ke tim…" else "Tulis pesan…") },
+                shape = RoundedCornerShape(22.dp),
+            )
+            Spacer(Modifier.size(6.dp))
+            if (isRunning) {
+                FilledIconButton(onClick = onStop, colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error)) {
+                    Icon(Icons.Filled.Close, "Hentikan")
+                }
+            } else {
+                FilledIconButton(onClick = onSend, enabled = (input.isNotBlank() || pending.isNotEmpty()) && !importing) {
+                    Icon(Icons.AutoMirrored.Filled.Send, "Kirim")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsDialog(vm: MainViewModel, conv: Conversation, onDismiss: () -> Unit) {
+    val withStats = conv.messages.filter { it.stats != null }
+    fun sum(list: List<Message>) = list.mapNotNull { it.stats }.fold(Stats()) { a, s ->
+        Stats(
+            input = a.input + s.input, output = a.output + s.output, reasoning = a.reasoning + s.reasoning,
+            cached = a.cached + s.cached, cost = if (a.cost == null && s.cost == null) null else (a.cost ?: 0.0) + (s.cost ?: 0.0),
+        )
+    }
+    val total = sum(withStats)
+    val avgTps = withStats.mapNotNull { it.stats?.tps }.takeIf { it.isNotEmpty() }?.average() ?: 0.0
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Statistik token") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Total percakapan", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Input ${fmtK(total.input)} · Output ${fmtK(total.output)} · Reasoning ${fmtK(total.reasoning)} · " +
+                        "Cache ${fmtK(total.cached)} · rata-rata ${String.format("%.1f", avgTps)} tok/dtk" +
+                        (total.cost?.let { " · ${fmtCost(it)}" } ?: ""),
+                    fontSize = 13.sp,
+                )
+                if (conv.mode == "team") {
+                    HorizontalDivider()
+                    withStats.groupBy { it.authorRole }.forEach { (roleId, msgs) ->
+                        val s = sum(msgs)
+                        val r = Roles.byId(roleId)
+                        Text("${r.emoji} ${r.name}", fontWeight = FontWeight.Medium)
+                        Text(
+                            "Input ${fmtK(s.input)} · Output ${fmtK(s.output)} · Cache ${fmtK(s.cached)}" + (s.cost?.let { " · ${fmtCost(it)}" } ?: ""),
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (conv.summary != null) {
+                    HorizontalDivider()
+                    Text("Hemat token: ${conv.summarizedUpTo} pesan awal sudah dirangkum.", fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup") } },
+    )
+}
+
+@Composable
+private fun ImageViewer(vm: MainViewModel, path: String, onDismiss: () -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            LocalImage(
+                path,
+                Modifier.fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 6f)
+                            offset = if (scale == 1f) Offset.Zero else offset + pan
+                        }
+                    }
+                    .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
+                maxPx = 2400,
+            )
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x88000000))
+                    .windowInsetsPadding(WindowInsets.navigationBars).padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                TextButton(onClick = { vm.downloadImage(path) }) { Text("⬇ Unduh", color = Color.White) }
+                TextButton(onClick = onDismiss) { Text("Tutup", color = Color.White) }
+            }
+        }
+    }
+}

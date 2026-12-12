@@ -1,0 +1,82 @@
+name: Lumi Skill - rea
+
+on:
+  push:
+    paths:
+      - "input/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Jalankan REA
+        shell: bash
+        run: |
+          mkdir -p output work
+          REPORT=output/report.md
+          echo "# Laporan REA" > "$REPORT"
+          echo "" >> "$REPORT"
+          echo "Dijalankan: $(date -u) · rea-agents@7.1.0 · commit ${GITHUB_SHA::7}" >> "$REPORT"
+          REA="npx -y rea-agents@7.1.0"
+
+          run_rea () {
+            local cmd="$1"; local target="$2"
+            echo "" >> "$REPORT"
+            echo "### rea $cmd" >> "$REPORT"
+            echo '```json' >> "$REPORT"
+            { timeout 900 $REA "$cmd" "$target" --json 2>&1 || timeout 900 $REA "$cmd" --path "$target" --json 2>&1; } \
+              | head -c 250000 >> "$REPORT" || true
+            echo "" >> "$REPORT"
+            echo '```' >> "$REPORT"
+          }
+
+          shopt -s nullglob
+          for f in input/*; do
+            [ -f "$f" ] || continue
+            abs="$(realpath "$f")"
+            name="$(basename "$f")"
+            lower="${name,,}"
+            echo "" >> "$REPORT"
+            echo "## $name ($(du -h "$f" | cut -f1))" >> "$REPORT"
+            case "$lower" in
+              *.apk)
+                run_rea inspect-android-package "$abs"
+                run_rea inspect-apk-signature "$abs" ;;
+              *.zip)
+                dir="work/${name%.*}"; mkdir -p "$dir"; unzip -q -o "$abs" -d "$dir" || true
+                run_rea analyze-javascript-application "$(realpath "$dir")"
+                run_rea inspect-artifact "$abs" ;;
+              *.asar|*.js)
+                run_rea analyze-javascript-application "$abs"
+                run_rea inspect-artifact "$abs" ;;
+              *.exe|*.dll)
+                run_rea inspect-artifact "$abs"
+                run_rea inspect-pe-imports "$abs"
+                run_rea inspect-binary-hardening "$abs" ;;
+              *.so|*.elf|*.bin|*.o)
+                run_rea inspect-artifact "$abs"
+                run_rea inspect-elf-dependencies "$abs"
+                run_rea inspect-binary-hardening "$abs" ;;
+              *)
+                run_rea inspect-artifact "$abs" ;;
+            esac
+          done
+
+      - name: Kirim laporan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "rea-${{ github.run_number }}" output/report.md \
+            --title "Laporan REA #${{ github.run_number }}" \
+            --notes "Laporan analisis REA untuk Lumi Assistant." --latest
