@@ -236,6 +236,34 @@ fun SkillsScreen(vm: MainViewModel, onBack: () -> Unit) {
             }
         }
     }
+    val choice by vm.skillChoice.collectAsState()
+    choice?.let { ch ->
+        val picked = remember(ch) { androidx.compose.runtime.mutableStateListOf(ch.candidates.first()) }
+        AlertDialog(
+            onDismissRequest = { vm.confirmSkills(emptyList()) },
+            title = { Text("Pilih skill") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Repo ini berisi ${ch.candidates.size} skill. Pilih yang ingin dipasang:", fontSize = 13.sp)
+                    ch.candidates.forEach { c ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(
+                                checked = c in picked,
+                                onCheckedChange = { on -> if (on) picked.add(c) else picked.remove(c) },
+                            )
+                            Column {
+                                Text(c.name, fontWeight = FontWeight.Medium)
+                                Text(c.dir, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.confirmSkills(picked.toList()) }, enabled = picked.isNotEmpty()) { Text("Pasang (${picked.size})") } },
+            dismissButton = { TextButton(onClick = { vm.confirmSkills(emptyList()) }) { Text("Batal") } },
+        )
+    }
+
     viewing?.let { s ->
         AlertDialog(
             onDismissRequest = { viewing = null },

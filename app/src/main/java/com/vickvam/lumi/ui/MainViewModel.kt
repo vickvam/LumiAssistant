@@ -313,8 +313,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------- Skill ----------------
+    data class SkillChoice(val url: String, val candidates: List<SkillInstaller.Candidate>)
+    val skillChoice = MutableStateFlow<SkillChoice?>(null)
+
     fun installSkill(url: String) = action("skill_install") {
-        val skills = SkillInstaller.install(url, store.githubToken)
+        val found = SkillInstaller.findCandidates(url.trim(), store.githubToken)
+        if (found.size == 1) installChosen(url.trim(), found)
+        else skillChoice.value = SkillChoice(url.trim(), found)
+    }
+
+    fun confirmSkills(chosen: List<SkillInstaller.Candidate>) {
+        val url = skillChoice.value?.url ?: return
+        skillChoice.value = null
+        if (chosen.isEmpty()) return
+        action("skill_install") { installChosen(url, chosen) }
+    }
+
+    private suspend fun installChosen(url: String, chosen: List<SkillInstaller.Candidate>) {
+        val skills = chosen.map { SkillInstaller.installCandidate(it, store.githubToken, url) }
         skills.forEach { store.saveSkill(it) }
         toast("Terpasang: ${skills.joinToString { it.name }}")
     }

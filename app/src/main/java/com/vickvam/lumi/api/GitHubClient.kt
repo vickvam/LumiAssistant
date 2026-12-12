@@ -217,6 +217,15 @@ object GitHubClient {
     }
 
     // ---------------- Isi repo (untuk skill) ----------------
+    /** Semua path file di repo (rekursif). */
+    suspend fun treePaths(token: String?, owner: String, repo: String, ref: String?): List<String> = withContext(Dispatchers.IO) {
+        val o = json(token, "/repos/$owner/$repo/git/trees/${ref ?: "HEAD"}?recursive=1").o() ?: return@withContext emptyList()
+        (o["tree"] as? JsonArray)?.mapNotNull { e ->
+            val t = e.o() ?: return@mapNotNull null
+            if (t["type"].s() == "blob") t["path"].s() else null
+        } ?: emptyList()
+    }
+
     data class ContentItem(val name: String, val path: String, val type: String, val downloadUrl: String?)
 
     suspend fun listContents(token: String?, owner: String, repo: String, path: String, ref: String?): List<ContentItem> =

@@ -27,27 +27,54 @@ object SkillInstaller {
         throw ApiException("URL tidak dikenali. Contoh: https://github.com/pemilik/repo")
     }
 
-    suspend fun install(url: String, token: String?): List<Skill> {
+    /** Satu skill yang ditemukan di repo. */
+    data class Candidate(val owner: String, val repo: String, val ref: String?, val dir: String) {
+        val name: String get() = dir.substringAfterLast('/').ifEmpty { repo }
+    }
+
+    /** Cari semua SKILL.md di URL (termasuk folder tersembunyi seperti .agents/ dan .claude/). */
+    suspend fun findCandidates(url: String, token: String?): List<Candidate> {
         val loc = parse(url)
         val dir = if (loc.path.lowercase().endsWith(".md")) loc.path.substringBeforeLast('/', "") else loc.path
-        val items = GitHubClient.listContents(token, loc.owner, loc.repo, dir, loc.ref)
-        val result = mutableListOf<Skill>()
-        if (items.any { it.name.equals("SKILL.md", true) }) {
-            result += installDir(loc, items, url)
-        } else {
-            // cari di folder skills/*
-            val skillsDirs = listOf("skills", ".claude/skills", "$dir/skills".trim('/')).distinct()
-            for (sd in skillsDirs) {
-                val sub = try { GitHubClient.listContents(token, loc.owner, loc.repo, sd, loc.ref) } catch (e: Exception) { continue }
-                for (d in sub.filter { it.type == "dir" }) {
-                    val inner = try { GitHubClient.listContents(token, loc.owner, loc.repo, d.path, loc.ref) } catch (e: Exception) { continue }
-                    if (inner.any { it.name.equals("SKILL.md", true) }) result += installDir(loc, inner, url)
-                }
-                if (result.isNotEmpty()) break
-            }
+        if (dir.isNotEmpty()) {
+            val items = GitHubClient.listContents(token, loc.owner, loc.repo, dir, loc.ref)
+            if (items.any { it.name.equals("SKILL.md", true) }) return listOf(Candidate(loc.owner, loc.repo, loc.ref, dir))
         }
-        if (result.isEmpty()) throw ApiException("Tidak menemukan SKILL.md di URL tersebut.")
-        return result
+        val paths = GitHubClient.treePaths(token, loc.owner, loc.repo, loc.ref)
+            .filter { it.substringAfterLast('/').equals("SKILL.md", true) && "node_modules/" !in it }
+            .map { it.substringBeforeLast('/', "") }
+            .filter { dir.isEmpty() || it == dir || it.startsWith("$dir/") }
+        if (paths.isEmpty()) throw ApiException("Tidak menemukan SKILL.md di repo tersebut.")
+        fun priority(p: String): Int = when {
+            p.isEmpty() -> 0
+            p.startsWith("skills/") -> 1
+            p.startsWith(".claude/") || p.startsWith(".claude-plugin/") -> 2
+            p.startsWith(".agents/") -> 3
+            else -> 4
+        }
+        val repoPrefix = loc.repo.lowercase() + "-"
+        return paths.sortedWith(
+            compareBy<String>({ priority(it) }, { it.substringAfterLast('/').lowercase().startsWith(repoPrefix) }, { it.length })
+        ).distinctBy { it.substringAfterLast('/').ifEmpty { loc.repo } }
+            .map { Candidate(loc.owner, loc.repo, loc.ref, it) }
+    }
+
+    suspend fun installCandidate(c: Candidate, token: String?, url: String): Skill {
+        val items = GitHubClient.listContents(token, c.owner, c.repo, c.dir, c.ref)
+        var skill = installDir(Loc(c.owner, c.repo, c.ref, c.dir), items, url)
+        // Skill rea asli belum punya workflow Lumi: pasangkan workflow dari repo Lumi agar bisa jalan di GitHub Actions.
+        if (skill.workflow == null && (skill.name == "reverse-engineer-anything" || skill.name == "rea")) {
+            val wf = runCatching {
+                GitHubClient.downloadText("https://raw.githubusercontent.com/vickvam/LumiAssistant/main/skills/rea/lumi-workflow.yml")
+            }.getOrNull()
+            if (wf != null) skill = skill.copy(workflow = wf)
+        }
+        return skill
+    }
+
+    suspend fun install(url: String, token: String?): List<Skill> {
+        val c = findCandidates(url, token)
+        return listOf(installCandidate(c.first(), token, url))
     }
 
     private suspend fun installDir(loc: Loc, items: List<GitHubClient.ContentItem>, url: String): Skill {
