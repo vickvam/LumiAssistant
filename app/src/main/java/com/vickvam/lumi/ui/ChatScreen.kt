@@ -117,14 +117,28 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     var viewer by remember { mutableStateOf<String?>(null) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            importing = true
-            scope.launch {
-                pending.addAll(vm.importAttachments(uris))
-                importing = false
-            }
+    val context = LocalContext.current
+    fun importUris(uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        importing = true
+        scope.launch {
+            pending.addAll(vm.importAttachments(uris))
+            importing = false
         }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importUris(it) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { importUris(it) }
+    var cameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = cameraUri
+        if (ok && u != null) importUris(listOf(u))
+    }
+    fun openCamera() {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val f = File(dir, "Foto_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", f)
+        cameraUri = uri
+        try { camera.launch(uri) } catch (e: Exception) { vm.toast("Kamera tidak tersedia") }
     }
 
     // Ikuti pesan terbaru, kecuali user sedang menggulir ke atas.
@@ -186,7 +200,9 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
         bottomBar = {
             InputBar(
                 vm, conv, input, { input = it }, pending, importing, isRunning,
-                onAttach = { picker.launch(arrayOf("*/*")) },
+                onCamera = { openCamera() },
+                onGallery = { gallery.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onDocument = { picker.launch(arrayOf("*/*")) },
                 onSend = {
                     vm.send(convId, input, pending.toList())
                     input = ""; pending.clear()
@@ -521,7 +537,9 @@ private fun InputBar(
     pending: MutableList<Attachment>,
     importing: Boolean,
     isRunning: Boolean,
-    onAttach: () -> Unit,
+    onCamera: () -> Unit,
+    onGallery: () -> Unit,
+    onDocument: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -541,10 +559,28 @@ private fun InputBar(
             Spacer(Modifier.size(6.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)).clickable(onClick = onAttach),
-                contentAlignment = Alignment.Center,
-            ) { Text("＋", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary) }
+            var attachMenu by remember { mutableStateOf(false) }
+            Box {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                        .clickable { attachMenu = true },
+                    contentAlignment = Alignment.Center,
+                ) { Text("＋", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary) }
+                DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Column { Text("📷  Kamera", fontWeight = FontWeight.Medium); Text("Foto langsung", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                        onClick = { attachMenu = false; onCamera() },
+                    )
+                    DropdownMenuItem(
+                        text = { Column { Text("🖼️  Galeri", fontWeight = FontWeight.Medium); Text("Pilih foto", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                        onClick = { attachMenu = false; onGallery() },
+                    )
+                    DropdownMenuItem(
+                        text = { Column { Text("📄  Dokumen", fontWeight = FontWeight.Medium); Text("File apa saja, tanpa batas ukuran", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                        onClick = { attachMenu = false; onDocument() },
+                    )
+                }
+            }
             androidx.compose.material3.TextField(
                 value = input,
                 onValueChange = onInput,
