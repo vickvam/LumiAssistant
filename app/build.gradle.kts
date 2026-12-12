@@ -6,7 +6,7 @@ plugins {
 }
 
 val ciVersionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-val githubClientId = System.getenv("LUMI_GITHUB_CLIENT_ID") ?: ""
+val githubClientId = System.getenv("LUMI_GITHUB_CLIENT_ID")?.ifBlank { null } ?: "Ov23liakeRoug9hiFYje"
 
 android {
     namespace = "com.vickvam.lumi"
