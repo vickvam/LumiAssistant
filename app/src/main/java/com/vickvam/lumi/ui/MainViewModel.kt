@@ -20,7 +20,7 @@ import com.vickvam.lumi.data.ModelInfo
 import com.vickvam.lumi.data.Provider
 import com.vickvam.lumi.data.TeamMember
 import com.vickvam.lumi.data.TeamPreset
-import com.vickvam.lumi.work.BuildWatchWorker
+import com.vickvam.lumi.work.WatchJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -56,6 +56,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var loginJob: Job? = null
 
     fun toast(msg: String) { _toast.tryEmit(msg) }
+
+    /** Percakapan yang diminta dibuka dari notifikasi. */
+    val openRequest = MutableStateFlow<String?>(null)
 
     init {
         viewModelScope.launch { lumi.runs.errors.collect { toast(it) } }
@@ -269,7 +272,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ))
         }
         store.persistConversation(convId)
-        if (android) BuildWatchWorker.enqueue(getApplication<Application>(), repo, convId, msgId, "build")
+        if (android) lumi.runs.watch(WatchJob(repo, convId, msgId, "build", null, System.currentTimeMillis()))
         toast("Proyek di-push ke $repo")
     }
 
@@ -285,7 +288,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         GitHubClient.pushFiles(token, repo, files, "Lumi: jalankan skill ${skill.name}")
         store.editMessage(convId, msgId) { it.copy(skillRun = "⏳ ${skill.name} berjalan di GitHub Actions…") }
         store.persistConversation(convId)
-        BuildWatchWorker.enqueue(getApplication<Application>(), repo, convId, msgId, "skill", skill.name)
+        lumi.runs.watch(WatchJob(repo, convId, msgId, "skill", skill.name, System.currentTimeMillis()))
         toast("${skill.name} dijalankan di $repo")
     }
 

@@ -145,39 +145,16 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
         try { camera.launch(uri) } catch (e: Exception) { vm.toast("Kamera tidak tersedia") }
     }
 
-    // Ikuti pesan terbaru, kecuali user sedang menggulir ke atas.
-    var follow by remember { mutableStateOf(true) }
-    suspend fun scrollToEnd() {
-        val total = listState.layoutInfo.totalItemsCount
-        if (total > 0) {
-            listState.scrollToItem(total - 1)
-            listState.scrollBy(100_000f)
-        }
+    // Daftar chat memakai reverseLayout: pesan terbaru menempel di bawah dan ikut tumbuh saat jawaban mengalir.
+    androidx.compose.runtime.DisposableEffect(convId) {
+        val runs = (context.applicationContext as com.vickvam.lumi.LumiApp).runs
+        runs.openConversation = convId
+        onDispose { if (runs.openConversation == convId) runs.openConversation = null }
     }
-    // Hanya geseran jari user yang menghentikan "ikuti ke bawah"; scroll otomatis tidak.
-    val dragged by listState.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(dragged) {
-        if (dragged) follow = false
-    }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.canScrollForward }.collect { canFwd -> if (!canFwd) follow = true }
-    }
-    val last = conv.messages.lastOrNull()
-    val growthKey = conv.messages.sumOf { if (it.streaming) it.content.length + it.reasoning.length else 0 }.toString() +
-        "|" + (last?.let { "${it.id}:${it.content.length}:${it.images.size}:${it.stats != null}:${it.error}:${it.project}:${it.streaming}" } ?: "")
     LaunchedEffect(conv.messages.size) {
-        follow = true
-        scrollToEnd()
+        if (conv.messages.isNotEmpty()) listState.animateScrollToItem(0)
     }
-    LaunchedEffect(growthKey) {
-        if (follow) {
-            scrollToEnd()
-            // ulangi setelah satu frame, untuk menangkap perubahan tinggi (stats, gambar, kartu proyek)
-            kotlinx.coroutines.delay(120)
-            if (follow) scrollToEnd()
-        }
-    }
-    val jumpToLatest: () -> Unit = { follow = true; scope.launch { kotlinx.coroutines.delay(50); scrollToEnd() } }
+    val jumpToLatest: () -> Unit = { scope.launch { listState.animateScrollToItem(0) } }
 
     val subtitle = if (conv.mode == "team") "Team · ${conv.members.size} model" else vm.store.modelLabel(conv.members.firstOrNull()?.model)
     val actionSkills = skills.filter { it.id in conv.activeSkills && it.workflow != null }
@@ -219,6 +196,7 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
     ) { pad ->
         LazyColumn(
             state = listState,
+            reverseLayout = true,
             modifier = Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -226,7 +204,9 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
             if (conv.messages.isEmpty()) item {
                 EmptyChatHint(conv)
             }
-            itemsIndexed(conv.messages, key = { _, m -> m.id }) { index, m ->
+            val reversed = conv.messages.asReversed()
+            itemsIndexed(reversed, key = { _, m -> m.id }) { revIndex, m ->
+                val index = conv.messages.lastIndex - revIndex
                 Column {
                     if (conv.summary != null && index == conv.summarizedUpTo && index > 0) {
                         SummaryDivider { showSummary = true }

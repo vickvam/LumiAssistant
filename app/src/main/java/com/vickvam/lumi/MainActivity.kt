@@ -37,6 +37,25 @@ sealed class Screen {
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
+    private fun handleIntent(i: android.content.Intent?) {
+        i?.getStringExtra("conv")?.let { vm.openRequest.value = it }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        (application as LumiApp).runs.inForeground = true
+    }
+
+    override fun onStop() {
+        (application as LumiApp).runs.inForeground = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -44,6 +63,7 @@ class MainActivity : ComponentActivity() {
             registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
                 .launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        handleIntent(intent)
         setContent {
             val settings by vm.store.settings.collectAsState()
             LumiTheme(settings.theme) { AuroraBackground {
@@ -53,6 +73,14 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) {
                     vm.toast.collect { Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show() }
+                }
+                val openReq by vm.openRequest.collectAsState()
+                LaunchedEffect(openReq) {
+                    val id = openReq ?: return@LaunchedEffect
+                    if (vm.store.conversation(id) != null) {
+                        stack.clear(); stack.add(Screen.Home); stack.add(Screen.Chat(id))
+                    }
+                    vm.openRequest.value = null
                 }
                 BackHandler(enabled = stack.size > 1) { back() }
 
