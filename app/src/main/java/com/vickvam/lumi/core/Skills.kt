@@ -53,10 +53,18 @@ object SkillInstaller {
             else -> 4
         }
         val repoPrefix = loc.repo.lowercase() + "-"
-        return paths.sortedWith(
+        val all = paths.sortedWith(
             compareBy<String>({ priority(it) }, { it.substringAfterLast('/').lowercase().startsWith(repoPrefix) }, { it.length })
         ).distinctBy { it.substringAfterLast('/').ifEmpty { loc.repo } }
             .map { Candidate(loc.owner, loc.repo, loc.ref, it) }
+        // Sembunyikan skill internal pengembang repo (mis. rea-bug-fix, rea-changelog-update):
+        // skill untuk pemakai biasanya tidak berawalan nama repo dan bukan soal CI/rilis/bug.
+        val devWords = listOf("bug-fix", "changelog", "release", "ci-", "-ci", "test", "audit", "contributing", "maintainer", "internal", "optimization")
+        val userFacing = all.filter { c ->
+            val n = c.name.lowercase()
+            !n.startsWith(repoPrefix) && devWords.none { n.contains(it) }
+        }
+        return userFacing.ifEmpty { listOf(all.first()) }
     }
 
     suspend fun installCandidate(c: Candidate, token: String?, url: String): Skill {
