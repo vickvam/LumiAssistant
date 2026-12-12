@@ -77,7 +77,7 @@ fun NewChatScreen(vm: MainViewModel, onBack: () -> Unit, onCreated: (String) -> 
         if (i >= 0) team[i] = f(team[i])
     }
 
-    Scaffold(topBar = { GradientHeader("Percakapan baru", onBack = onBack) }) { pad ->
+    Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent, topBar = { GradientHeader("Percakapan baru", onBack = onBack) }) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -152,14 +152,14 @@ fun NewChatScreen(vm: MainViewModel, onBack: () -> Unit, onCreated: (String) -> 
             }
 
             val ready = if (mode == "solo") solo.model != null else team.size >= 2 && team.all { it.model != null }
-            Button(
-                onClick = {
-                    val members = if (mode == "solo") listOf(solo) else team.toList()
-                    onCreated(vm.createConversation(mode, members, selectedSkills.toList()))
-                },
-                enabled = ready,
+            GradientButton(
+                if (ready) "Mulai percakapan  →" else "Pilih model untuk semua anggota dulu",
                 modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars),
-            ) { Text(if (ready) "Mulai percakapan" else "Pilih model untuk semua anggota dulu") }
+                enabled = ready,
+            ) {
+                val members = if (mode == "solo") listOf(solo) else team.toList()
+                onCreated(vm.createConversation(mode, members, selectedSkills.toList()))
+            }
         }
     }
 
@@ -191,13 +191,12 @@ fun NewChatScreen(vm: MainViewModel, onBack: () -> Unit, onCreated: (String) -> 
 
 @Composable
 private fun ModeCard(emoji: String, title: String, sub: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
     Column(
-        modifier.height(76.dp).clip(shape)
+        modifier.height(84.dp).clip(shape)
             .then(
-                if (selected) Modifier.background(LumiColors.gradientH)
-                else Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                if (selected) Modifier.background(LumiColors.gradient)
+                else Modifier.background(glassColor()).border(1.dp, glassBorder(), shape)
             )
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,

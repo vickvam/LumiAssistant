@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -166,9 +168,9 @@ fun ThinkingBox(reasoning: String, thinkingNow: Boolean, ms: Long, liveTps: Doub
     var expanded by remember { mutableStateOf(false) }
     val long = reasoning.length > 300 || reasoning.count { it == '\n' } > 4
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(Brush.horizontalGradient(listOf(LumiColors.Blue.copy(alpha = 0.16f), MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (thinkingNow) {
@@ -217,17 +219,29 @@ fun fmtCost(c: Double): String = if (c < 0.01) String.format("$%.5f", c) else St
 
 @Composable
 fun StatsRow(s: Stats) {
-    val items = buildList {
-        add("↑ ${fmtK(s.input)} input")
-        add("↓ ${fmtK(s.output)} output")
-        if (s.reasoning > 0) add("🧠 ${fmtK(s.reasoning)}")
-        if (s.cached > 0) add("⚡ cache ${fmtK(s.cached)}")
-        add(String.format("%.1f tok/dtk", s.tps))
-        if (s.ttftMs > 0) add(String.format("TTFT %.1f dtk", s.ttftMs / 1000.0))
-        s.cost?.let { add(if (it == 0.0) "gratis" else fmtCost(it)) }
+    val tiles = buildList {
+        add(Triple("⬆", fmtK(s.input), "input"))
+        add(Triple("⬇", fmtK(s.output), "output"))
+        if (s.reasoning > 0) add(Triple("🧠", fmtK(s.reasoning), "berpikir"))
+        if (s.cached > 0) add(Triple("⚡", fmtK(s.cached), "cache"))
+        add(Triple("🚀", String.format("%.0f", s.tps), "tok/dtk"))
+        if (s.ttftMs > 0) add(Triple("⏱", String.format("%.1fs", s.ttftMs / 1000.0), "TTFT"))
+        s.cost?.let { add(Triple("💰", if (it == 0.0) "Gratis" else fmtCost(it), "biaya")) }
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        items.forEach { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tiles.forEachIndexed { i, (icon, value, label) ->
+            if (i > 0) Box(Modifier.size(width = 1.dp, height = 26.dp).background(MaterialTheme.colorScheme.outlineVariant))
+            Column(Modifier.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("$icon $value", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                Text(label, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+        }
     }
 }
 
@@ -238,6 +252,12 @@ fun StatsRow(s: Stats) {
 @Composable
 fun LocalImage(path: String, modifier: Modifier = Modifier, maxPx: Int = 1080, crop: Boolean = false) {
     var bmp by remember(path) { mutableStateOf<ImageBitmap?>(null) }
+    val ratio = remember(path) {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, o)
+        if (o.outWidth > 0 && o.outHeight > 0) o.outWidth.toFloat() / o.outHeight else 1f
+    }
+    val sized = if (crop) modifier else modifier.aspectRatio(ratio.coerceIn(0.4f, 3f))
     LaunchedEffect(path) {
         bmp = withContext(Dispatchers.IO) {
             try {
@@ -253,9 +273,9 @@ fun LocalImage(path: String, modifier: Modifier = Modifier, maxPx: Int = 1080, c
     }
     val b = bmp
     if (b != null) {
-        Image(b, contentDescription = File(path).name, modifier = modifier, contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
+        Image(b, contentDescription = File(path).name, modifier = sized, contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
     } else {
-        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        Box(sized.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
     }
@@ -300,6 +320,7 @@ fun ModelPickerDialog(
     val busy by vm.busy.collectAsState()
     var pid by remember { mutableStateOf(providers.firstOrNull()?.id) }
     var query by remember { mutableStateOf("") }
+    var cat by remember { mutableStateOf("all") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -318,8 +339,30 @@ fun ModelPickerDialog(
                     query, { query = it }, singleLine = true, placeholder = { Text("Cari model…") },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 )
-                val list = models[pid].orEmpty().filter {
-                    query.isBlank() || it.name.contains(query, true) || it.id.contains(query, true)
+                val all = models[pid].orEmpty()
+                val cats = listOf(
+                    "all" to "Semua (${all.size})",
+                    "imggen" to "🎨 Buat gambar (${all.count { it.outputImage }})",
+                    "vision" to "👁 Baca gambar (${all.count { it.inputImage }})",
+                    "reason" to "🧠 Effort (${all.count { it.supportsReasoning == true }})",
+                    "free" to "🆓 Gratis (${all.count { it.promptPrice == 0.0 && it.completionPrice == 0.0 }})",
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    cats.forEach { (k, label) ->
+                        FilterChip(selected = cat == k, onClick = { cat = k }, label = { Text(label, fontSize = 12.sp) })
+                    }
+                }
+                val list = all.filter {
+                    (query.isBlank() || it.name.contains(query, true) || it.id.contains(query, true)) && when (cat) {
+                        "imggen" -> it.outputImage
+                        "vision" -> it.inputImage
+                        "reason" -> it.supportsReasoning == true
+                        "free" -> it.promptPrice == 0.0 && it.completionPrice == 0.0
+                        else -> true
+                    }
+                }.sortedByDescending { if (cat == "all") (if (it.outputImage) 1 else 0) else 0 }
+                if (cat == "all" && list.any { it.outputImage }) {
+                    Text("Model pembuat gambar ditampilkan paling atas", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (models[pid].isNullOrEmpty()) {
                     val loading = "models_$pid" in busy
@@ -388,9 +431,6 @@ fun EffortSelector(info: ModelInfo?, value: String, checking: Boolean = false, o
 @Composable
 fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
-            .padding(14.dp)
+        modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp), glassColor(), glassBorder()).padding(16.dp)
     ) { content() }
 }

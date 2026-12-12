@@ -63,12 +63,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -134,18 +136,28 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
             listState.scrollBy(100_000f)
         }
     }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }.collect { (scrolling, canFwd) ->
-            if (!canFwd) follow = true else if (scrolling) follow = false
-        }
+    // Hanya geseran jari user yang menghentikan "ikuti ke bawah"; scroll otomatis tidak.
+    val dragged by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragged) {
+        if (dragged) follow = false
     }
-    val streamLen = conv.messages.sumOf { if (it.streaming) it.content.length + it.reasoning.length else 0 }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.canScrollForward }.collect { canFwd -> if (!canFwd) follow = true }
+    }
+    val last = conv.messages.lastOrNull()
+    val growthKey = conv.messages.sumOf { if (it.streaming) it.content.length + it.reasoning.length else 0 }.toString() +
+        "|" + (last?.let { "${it.id}:${it.content.length}:${it.images.size}:${it.stats != null}:${it.error}:${it.project}:${it.streaming}" } ?: "")
     LaunchedEffect(conv.messages.size) {
         follow = true
         scrollToEnd()
     }
-    LaunchedEffect(streamLen) {
-        if (follow && isRunning) scrollToEnd()
+    LaunchedEffect(growthKey) {
+        if (follow) {
+            scrollToEnd()
+            // ulangi setelah satu frame, untuk menangkap perubahan tinggi (stats, gambar, kartu proyek)
+            kotlinx.coroutines.delay(120)
+            if (follow) scrollToEnd()
+        }
     }
     val jumpToLatest: () -> Unit = { follow = true; scope.launch { kotlinx.coroutines.delay(50); scrollToEnd() } }
 
@@ -153,6 +165,7 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
     val actionSkills = skills.filter { it.id in conv.activeSkills && it.workflow != null }
 
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             GradientHeader(conv.title, subtitle, onBack = onBack) {
                 Box {
@@ -321,8 +334,8 @@ private fun UserBubble(
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Column(
-            Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
-                .background(LumiColors.gradientH).padding(12.dp),
+            Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
+                .background(LumiColors.gradient).padding(horizontal = 14.dp, vertical = 11.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (m.attachments.isNotEmpty()) AttachmentChips(m.attachments, light = true, onView = onView)
@@ -380,19 +393,19 @@ private fun AssistantBubble(
 ) {
     val role = Roles.byId(m.authorRole)
     val isFinal = m.kind == MsgKind.FINAL
-    val shape = RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
+    val shape = RoundedCornerShape(6.dp, 22.dp, 22.dp, 22.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(if (isFinal) 1.5.dp else 1.dp, if (isFinal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
-            .padding(12.dp),
+            .background(glassColor())
+            .then(
+                if (isFinal) Modifier.border(1.5.dp, LumiColors.gradient, shape)
+                else Modifier.border(1.dp, glassBorder(), shape)
+            )
+            .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(26.dp).clip(CircleShape).background(Color(role.colorHex).copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
-            ) { Text(role.emoji, fontSize = 13.sp) }
+            IconBadge(role.emoji, 30.dp, tint = Color(role.colorHex))
             Spacer(Modifier.size(8.dp))
             Column(Modifier.weight(1f)) {
                 val label = when (m.kind) {
@@ -463,7 +476,9 @@ private fun ProjectCard(vm: MainViewModel, conv: Conversation, m: Message, busy:
     val loggedIn = vm.store.settings.collectAsState().value.githubLogin != null
     val uri = LocalUriHandler.current
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(Brush.linearGradient(listOf(LumiColors.Sky.copy(alpha = 0.25f), LumiColors.Blue.copy(alpha = 0.18f))))
+            .border(1.dp, LumiColors.Blue.copy(alpha = 0.35f), RoundedCornerShape(18.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
@@ -511,9 +526,11 @@ private fun InputBar(
     onStop: () -> Unit,
 ) {
     Column(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+        Modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars).imePadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .glass(RoundedCornerShape(28.dp), glassColor(), glassBorder())
+            .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
         if (pending.isNotEmpty() || importing) {
             AttachmentChips(pending, light = false, onView = {}, onRemove = { pending.remove(it) })
@@ -523,24 +540,39 @@ private fun InputBar(
             }
             Spacer(Modifier.size(6.dp))
         }
-        Row(verticalAlignment = Alignment.Bottom) {
-            IconButton(onClick = onAttach) { Text("📎", fontSize = 20.sp) }
-            OutlinedTextField(
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)).clickable(onClick = onAttach),
+                contentAlignment = Alignment.Center,
+            ) { Text("＋", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary) }
+            androidx.compose.material3.TextField(
                 value = input,
                 onValueChange = onInput,
-                modifier = Modifier.weight(1f).heightIn(max = 160.dp),
-                placeholder = { Text(if (conv.mode == "team") "Beri tugas ke tim…" else "Tulis pesan…") },
-                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp, max = 160.dp),
+                placeholder = { Text(if (conv.mode == "team") "Beri tugas ke tim…" else "Tanya apa saja…") },
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
             )
-            Spacer(Modifier.size(6.dp))
-            if (isRunning) {
-                FilledIconButton(onClick = onStop, colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                    Icon(Icons.Filled.Close, "Hentikan")
-                }
-            } else {
-                FilledIconButton(onClick = onSend, enabled = (input.isNotBlank() || pending.isNotEmpty()) && !importing) {
-                    Icon(Icons.AutoMirrored.Filled.Send, "Kirim")
-                }
+            val canSend = (input.isNotBlank() || pending.isNotEmpty()) && !importing
+            Box(
+                Modifier.size(44.dp).clip(CircleShape)
+                    .then(
+                        when {
+                            isRunning -> Modifier.background(MaterialTheme.colorScheme.error)
+                            canSend -> Modifier.background(LumiColors.gradient)
+                            else -> Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                    )
+                    .clickable(enabled = isRunning || canSend) { if (isRunning) onStop() else onSend() },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isRunning) Icon(Icons.Filled.Close, "Hentikan", tint = Color.White)
+                else Icon(Icons.AutoMirrored.Filled.Send, "Kirim", tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

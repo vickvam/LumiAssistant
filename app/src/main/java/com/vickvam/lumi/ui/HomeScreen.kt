@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -18,14 +20,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,64 +50,57 @@ import androidx.compose.ui.unit.sp
 import com.vickvam.lumi.core.Roles
 import com.vickvam.lumi.data.Conversation
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+/** Bar atas melayang bergaya kaca (dipakai semua layar). */
 @Composable
 fun GradientHeader(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
-    bottom: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
     Box(
         Modifier.fillMaxWidth()
-            .background(LumiColors.gradientH)
             .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 8.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp), glassColor(), glassBorder())
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (onBack != null) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = MaterialTheme.colorScheme.onSurface)
                 }
             } else {
-                Spacer(Modifier.width(8.dp))
-                LumiLogo(36.dp)
+                Spacer(Modifier.width(6.dp))
+                LumiLogo(34.dp)
                 Spacer(Modifier.width(10.dp))
             }
-            Column(Modifier.weight(1f)) {
-                Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (subtitle != null) Text(subtitle, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(
+                    subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
             actions()
         }
     }
 }
 
-@Composable
-private fun HeaderWithBottom(header: @Composable () -> Unit, bottom: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(LumiColors.gradientH)) {
-        header()
-        Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { bottom() }
-    }
-}
-
-@Composable
-fun HeaderPill(text: String, onClick: () -> Unit) {
-    Box(
-        Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f))
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp)
-    ) { Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
-}
-
-@Composable
-fun HeaderTextButton(text: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text(text, color = Color.White, fontSize = 14.sp) }
-}
-
 private val dateFmt = SimpleDateFormat("d MMM, HH:mm", Locale("id", "ID"))
+
+private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+    in 4..10 -> "Selamat pagi"
+    in 11..14 -> "Selamat siang"
+    in 15..17 -> "Selamat sore"
+    else -> "Selamat malam"
+}
 
 @Composable
 fun HomeScreen(
@@ -119,65 +113,92 @@ fun HomeScreen(
 ) {
     val conversations by vm.store.conversations.collectAsState()
     val providers by vm.store.providers.collectAsState()
+    val skills by vm.store.skills.collectAsState()
+    val settings by vm.store.settings.collectAsState()
     val running by vm.running.collectAsState()
     var toDelete by remember { mutableStateOf<Conversation?>(null) }
 
-    Scaffold(
-        topBar = {
-            HeaderWithBottom(
-                header = {
-                    GradientHeader("Lumi Assistant", "Chat dengan AI, solo atau tim") {
-                        IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Pengaturan", tint = Color.White) }
+    Scaffold(containerColor = Color.Transparent) { pad ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(pad),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LumiLogo(44.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Lumi Assistant", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                        Text(
+                            settings.githubLogin?.let { "🐙 $it" } ?: "GitHub belum terhubung",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                },
-                bottom = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HeaderPill("🔌 Provider", onProviders)
-                        HeaderPill("🧩 Skill", onSkills)
+                    Box(
+                        Modifier.size(44.dp).glass(CircleShape, glassColor(), glassBorder()).clickable(onClick = onSettings),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Settings, "Pengaturan", tint = MaterialTheme.colorScheme.onSurface)
                     }
-                },
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onNew,
-                icon = { Icon(Icons.Filled.Add, null) },
-                text = { Text("Percakapan baru") },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            )
-        },
-    ) { pad ->
-        if (conversations.isEmpty()) {
-            Column(
-                Modifier.fillMaxSize().padding(pad).padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                LumiLogo(96.dp)
-                Spacer(Modifier.size(16.dp))
-                Text("Halo! Aku Lumi ✨", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    if (providers.isEmpty()) "Mulai dengan menambahkan provider API (OpenRouter, SinarCloud, dll) di menu Provider."
-                    else "Tekan \"Percakapan baru\" untuk mulai chat solo atau membentuk tim sampai 10 model AI.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (providers.isEmpty()) {
-                    Spacer(Modifier.size(12.dp))
-                    TextButton(onClick = onProviders) { Text("Tambah provider") }
                 }
             }
-        } else {
-            LazyColumn(
-                Modifier.fillMaxSize().padding(pad),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(conversations, key = { it.id }) { c ->
-                    ConversationRow(c, c.id in running, onClick = { onOpen(c.id) }, onDelete = { toDelete = c })
+            item {
+                Column(Modifier.padding(top = 18.dp, bottom = 4.dp)) {
+                    Text("${greeting()} 👋", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Mau kerjakan apa hari ini?", fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp)
                 }
             }
+            item {
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(LumiColors.gradient)
+                        .clickable(onClick = onNew).padding(20.dp)
+                ) {
+                    Column {
+                        Text("✨  Percakapan baru", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Solo dengan 1 model, atau bentuk tim sampai 10 model AI.",
+                            color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp,
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Box(
+                            Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.25f))
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) { Text("Mulai  →", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
+                    }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    QuickTile("🔌", "Provider", "${providers.size} terhubung", Modifier.weight(1f), onProviders)
+                    QuickTile("🧩", "Skill", "${skills.size} terpasang", Modifier.weight(1f), onSkills)
+                }
+            }
+            item {
+                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Riwayat", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    if (conversations.isNotEmpty()) Text(
+                        "${conversations.size} percakapan", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (conversations.isEmpty()) item {
+                SectionCard {
+                    Text(
+                        if (providers.isEmpty()) "Belum ada percakapan. Mulai dengan menambahkan provider API (OpenRouter, SinarCloud, dll)."
+                        else "Belum ada percakapan. Tekan kartu biru di atas untuk mulai.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
+                    )
+                }
+            }
+            items(conversations, key = { it.id }) { c ->
+                ConversationRow(c, c.id in running, onClick = { onOpen(c.id) }, onDelete = { toDelete = c })
+            }
+            item { Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) }
         }
     }
 
@@ -185,28 +206,54 @@ fun HomeScreen(
 }
 
 @Composable
-private fun ConversationRow(c: Conversation, running: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
-    SectionCard(Modifier.clickable(onClick = onClick)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val emoji = if (c.mode == "team") "👥" else Roles.byId(c.members.firstOrNull()?.roleId).emoji
-            Box(
-                Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(LumiColors.gradient),
-                contentAlignment = Alignment.Center,
-            ) { Text(emoji, fontSize = 20.sp) }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(c.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val info = buildString {
-                    append(if (c.mode == "team") "Team · ${c.members.size} model" else "Solo")
-                    append(" · ").append(dateFmt.format(Date(c.updatedAt)))
-                    if (c.repo != null) append(" · GitHub")
-                    if (running) append(" · sedang menjawab…")
-                }
-                Text(info, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-            TextButton(onClick = onDelete) { Text("Hapus", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+private fun QuickTile(emoji: String, title: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.glass(RoundedCornerShape(22.dp), glassColor(), glassBorder()).clickable(onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBadge(emoji, 40.dp)
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
+}
+
+@Composable
+private fun ConversationRow(c: Conversation, running: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp), glassColor(), glassBorder())
+            .clickable(onClick = onClick).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val role = Roles.byId(c.members.firstOrNull()?.roleId)
+        IconBadge(if (c.mode == "team") "👥" else role.emoji, 44.dp, tint = if (c.mode == "team") Color(0xFF7C5CFF) else null)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(c.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tag(if (c.mode == "team") "Team · ${c.members.size}" else "Solo")
+                if (c.repo != null) Tag("GitHub")
+                if (running) Tag("menjawab…", highlight = true)
+                Text(dateFmt.format(Date(c.updatedAt)), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+        }
+        TextButton(onClick = onDelete) { Text("Hapus", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+    }
+}
+
+@Composable
+fun Tag(text: String, highlight: Boolean = false) {
+    Text(
+        text, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+        color = if (highlight) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp))
+            .then(if (highlight) Modifier.background(LumiColors.gradientH) else Modifier.background(MaterialTheme.colorScheme.primaryContainer))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        maxLines = 1,
+    )
 }
 
 @Composable

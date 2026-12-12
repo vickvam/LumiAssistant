@@ -1,6 +1,17 @@
 package com.vickvam.lumi.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -82,4 +93,58 @@ fun LumiLogo(size: Dp = 40.dp) {
     ) {
         Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = "Lumi", modifier = Modifier.size(size * 1.5f))
     }
+}
+
+// ======================================================================
+// Bahasa desain Lumi: latar "aurora" lembut + kartu kaca + aksen gradasi
+// ======================================================================
+
+@Composable
+fun AuroraBackground(content: @Composable () -> Unit) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.3f
+    val bg = MaterialTheme.colorScheme.background
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(bg)) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val a = if (dark) 0.22f else 0.35f
+            fun blob(color: Color, cx: Float, cy: Float, r: Float) = drawCircle(
+                brush = Brush.radialGradient(listOf(color.copy(alpha = a), Color.Transparent), center = Offset(cx, cy), radius = r),
+                radius = r, center = Offset(cx, cy),
+            )
+            blob(Color(0xFF6DBEFF), size.width * 0.05f, size.height * 0.02f, size.width * 0.9f)
+            blob(Color(0xFF8E9CFF), size.width * 1.0f, size.height * 0.30f, size.width * 0.75f)
+            blob(Color(0xFF5FE1E8), size.width * 0.15f, size.height * 0.95f, size.width * 0.85f)
+        }
+        content()
+    }
+}
+
+@Composable
+fun glassColor(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f)
+
+@Composable
+fun glassBorder(): Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+
+fun Modifier.glass(shape: Shape, fill: Color, border: Color): Modifier =
+    this.clip(shape).background(fill).border(1.dp, border, shape)
+
+@Composable
+fun GradientButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    androidx.compose.foundation.layout.Box(
+        modifier.height(54.dp).clip(shape)
+            .background(if (enabled) LumiColors.gradientH else Brush.horizontalGradient(listOf(Color(0x552F7DE1), Color(0x552F7DE1))))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Color.White.copy(alpha = if (enabled) 1f else 0.7f), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+    }
+}
+
+@Composable
+fun IconBadge(emoji: String, size: Dp = 40.dp, tint: Color? = null) {
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.32f))
+            .background(if (tint != null) Brush.linearGradient(listOf(tint.copy(alpha = 0.25f), tint.copy(alpha = 0.12f))) else LumiColors.gradient),
+        contentAlignment = Alignment.Center,
+    ) { Text(emoji, fontSize = (size.value * 0.45f).sp) }
 }

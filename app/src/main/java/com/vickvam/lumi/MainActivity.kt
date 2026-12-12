@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import com.vickvam.lumi.ui.AuroraBackground
 import com.vickvam.lumi.ui.ChatScreen
 import com.vickvam.lumi.ui.HomeScreen
 import com.vickvam.lumi.ui.LumiTheme
@@ -45,7 +46,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val settings by vm.store.settings.collectAsState()
-            LumiTheme(settings.theme) {
+            LumiTheme(settings.theme) { AuroraBackground {
                 val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
                 fun go(s: Screen) { stack.add(s) }
                 fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) else finish() }
@@ -72,7 +73,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Skills -> SkillsScreen(vm, onBack = { back() })
                     Screen.Settings -> SettingsScreen(vm, onBack = { back() })
                 }
-            }
+            } }
         }
     }
 }

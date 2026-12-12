@@ -67,6 +67,7 @@ fun ProvidersScreen(vm: MainViewModel, onBack: () -> Unit) {
     var deleting by remember { mutableStateOf<Provider?>(null) }
 
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = { GradientHeader("Provider API", "OpenRouter, SinarCloud, dan lainnya", onBack = onBack) },
         floatingActionButton = {
             FloatingActionButton(onClick = { adding = true }, containerColor = MaterialTheme.colorScheme.primary) {
@@ -189,7 +190,7 @@ fun SkillsScreen(vm: MainViewModel, onBack: () -> Unit) {
     var viewing by remember { mutableStateOf<Skill?>(null) }
     val installing = "skill_install" in busy
 
-    Scaffold(topBar = { GradientHeader("Skill & plugin", "Pasang langsung dari URL GitHub", onBack = onBack) }) { pad ->
+    Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent, topBar = { GradientHeader("Skill & plugin", "Pasang langsung dari URL GitHub", onBack = onBack) }) { pad ->
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(12.dp),
@@ -273,7 +274,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val uri = LocalUriHandler.current
     val clipboard = LocalClipboardManager.current
 
-    Scaffold(topBar = { GradientHeader("Pengaturan", onBack = onBack) }) { pad ->
+    Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent, topBar = { GradientHeader("Pengaturan", onBack = onBack) }) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
