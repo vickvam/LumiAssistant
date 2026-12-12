@@ -15,6 +15,8 @@ import com.vickvam.lumi.data.ProjectState
 import com.vickvam.lumi.data.Provider
 import com.vickvam.lumi.data.TeamMember
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -158,7 +160,8 @@ Aturan umum:
                 val images = mutableListOf<String>()
                 var lastPush = 0L
                 val reasoningStart = System.currentTimeMillis()
-                val result = LlmClient.streamChat(t.provider, t.key, t.info, ref.modelId, build(t.info, t.provider), member.effort) { d ->
+                val payload = withContext(Dispatchers.IO) { build(t.info, t.provider) }
+                val result = LlmClient.streamChat(t.provider, t.key, t.info, ref.modelId, payload, member.effort) { d ->
                     content.append(d.content)
                     reasoning.append(d.reasoning)
                     images += d.images
