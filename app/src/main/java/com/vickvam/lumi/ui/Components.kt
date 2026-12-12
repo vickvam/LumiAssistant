@@ -166,37 +166,64 @@ fun MarkdownText(text: String, color: Color = MaterialTheme.colorScheme.onSurfac
 @Composable
 fun ThinkingBox(reasoning: String, thinkingNow: Boolean, ms: Long, liveTps: Double = 0.0, onExpand: () -> Unit = {}) {
     var expanded by remember { mutableStateOf(false) }
+    val secs = ms / 1000
+    val shape = RoundedCornerShape(14.dp)
+    if (!thinkingNow) {
+        // Jawaban sudah ada: pikiran disembunyikan, ketuk untuk membuka
+        Column(
+            Modifier.fillMaxWidth().clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "💭 Proses berpikir" + (if (secs > 0) " · ${secs} dtk" else ""),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(if (expanded) "Sembunyikan ▴" else "Lihat ▾", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            }
+            if (expanded) {
+                Spacer(Modifier.size(6.dp))
+                SelectionContainer {
+                    Text(
+                        reasoning.trim(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                    )
+                }
+            }
+        }
+        return
+    }
+    // Sedang berpikir: tampilkan pikiran secara live
     val long = reasoning.length > 300 || reasoning.count { it == '\n' } > 4
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        Modifier.fillMaxWidth().clip(shape)
             .background(Brush.horizontalGradient(listOf(LumiColors.Blue.copy(alpha = 0.16f), MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (thinkingNow) {
-                CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
-                Spacer(Modifier.width(6.dp))
-            }
-            val secs = ms / 1000
+            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+            Spacer(Modifier.width(6.dp))
             Text(
-                if (thinkingNow) "Berpikir…" + (if (secs > 0) " ${secs} dtk" else "") + (if (liveTps > 0) String.format(" · %.1f tok/dtk", liveTps) else "")
-                else "💭 Proses berpikir" + (if (secs > 0) " · ${secs} dtk" else ""),
+                "Berpikir…" + (if (secs > 0) " ${secs} dtk" else "") + (if (liveTps > 0) String.format(" · %.1f tok/dtk", liveTps) else ""),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
         Spacer(Modifier.size(4.dp))
-        val shown = if (!expanded && long && thinkingNow) "…" + reasoning.takeLast(300) else reasoning.trim()
-        SelectionContainer {
-            Text(
-                shown,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (expanded) Int.MAX_VALUE else 5,
-                overflow = TextOverflow.Ellipsis,
-                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-            )
-        }
+        Text(
+            if (!expanded && long) "…" + reasoning.takeLast(300) else reasoning.trim(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (expanded) Int.MAX_VALUE else 5,
+            overflow = TextOverflow.Ellipsis,
+            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+        )
         if (long) {
             TextButton(onClick = { expanded = !expanded; if (expanded) onExpand() }, modifier = Modifier.padding(top = 4.dp)) {
                 Text(if (expanded) "Lihat lebih sedikit" else "Lihat lebih banyak", fontSize = 12.sp)
@@ -215,30 +242,23 @@ fun fmtCost(c: Double): String = if (c < 0.01) String.format("$%.5f", c) else St
 
 @Composable
 fun StatsRow(s: Stats) {
-    val tiles = buildList {
-        add(Triple("⬆", fmtK(s.input), "input"))
-        add(Triple("⬇", fmtK(s.output), "output"))
-        if (s.reasoning > 0) add(Triple("🧠", fmtK(s.reasoning), "berpikir"))
-        if (s.cached > 0) add(Triple("⚡", fmtK(s.cached), "cache"))
-        add(Triple("🚀", String.format("%.0f", s.tps), "tok/dtk"))
-        if (s.ttftMs > 0) add(Triple("⏱", String.format("%.1fs", s.ttftMs / 1000.0), "TTFT"))
-        s.cost?.let { add(Triple("💰", if (it == 0.0) "Gratis" else fmtCost(it), "biaya")) }
+    val parts = buildList {
+        add("↑${fmtK(s.input)}")
+        add("↓${fmtK(s.output)}")
+        if (s.reasoning > 0) add("🧠${fmtK(s.reasoning)}")
+        if (s.cached > 0) add("⚡${fmtK(s.cached)}")
+        add(String.format("%.0f tok/dtk", s.tps))
+        if (s.ttftMs > 0) add(String.format("TTFT %.1fs", s.ttftMs / 1000.0))
+        s.cost?.let { add(if (it == 0.0) "gratis" else fmtCost(it)) }
     }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        tiles.forEachIndexed { i, (icon, value, label) ->
-            if (i > 0) Box(Modifier.size(width = 1.dp, height = 26.dp).background(MaterialTheme.colorScheme.outlineVariant))
-            Column(Modifier.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$icon $value", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                Text(label, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-        }
-    }
+    Text(
+        parts.joinToString("  ·  "),
+        fontSize = 10.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    )
 }
 
 // ------------------------------------------------------------------
