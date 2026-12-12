@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -77,9 +82,9 @@ fun NewChatScreen(vm: MainViewModel, onBack: () -> Unit, onCreated: (String) -> 
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = mode == "solo", onClick = { mode = "solo" }, label = { Text("✨ Solo — 1 model") })
-                FilterChip(selected = mode == "team", onClick = { mode = "team" }, label = { Text("👥 Team — sampai 10 model") })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ModeCard("✨", "Solo", "1 model", mode == "solo", Modifier.weight(1f)) { mode = "solo" }
+                ModeCard("👥", "Team", "2–10 model", mode == "team", Modifier.weight(1f)) { mode = "team" }
             }
 
             if (mode == "solo") {
@@ -163,6 +168,7 @@ fun NewChatScreen(vm: MainViewModel, onBack: () -> Unit, onCreated: (String) -> 
             vm, if (t.fallback) "Model cadangan" else "Pilih model", allowNone = t.fallback,
             onPick = { ref ->
                 updateMember(t.memberId) { if (t.fallback) it.copy(fallback = ref) else it.copy(model = ref, effort = "default") }
+                if (!t.fallback) vm.probeEffort(ref)
                 pick = null
             },
             onDismiss = { pick = null },
@@ -180,6 +186,26 @@ fun NewChatScreen(vm: MainViewModel, onBack: () -> Unit, onCreated: (String) -> 
             },
             dismissButton = { TextButton(onClick = { savePresetDialog = false }) { Text("Batal") } },
         )
+    }
+}
+
+@Composable
+private fun ModeCard(emoji: String, title: String, sub: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+    Column(
+        modifier.height(76.dp).clip(shape)
+            .then(
+                if (selected) Modifier.background(LumiColors.gradientH)
+                else Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            )
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        val color = if (selected) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface
+        Text("$emoji $title", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = color)
+        Text(sub, fontSize = 12.sp, color = color.copy(alpha = 0.8f))
     }
 }
 
@@ -227,7 +253,9 @@ private fun MemberEditor(
             Text(vm.store.modelLabel(m.model), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         info?.let { ModelBadges(it) }
-        EffortSelector(info, m.effort) { onChange(m.copy(effort = it)) }
+        val busy by vm.busy.collectAsState()
+        val checking = m.model?.let { "probe_${it.providerId}_${it.modelId}" in busy } == true
+        EffortSelector(info, m.effort, checking) { onChange(m.copy(effort = it)) }
         Text("Model cadangan (jika model utama gagal)", style = MaterialTheme.typography.labelMedium)
         OutlinedButton(onClick = onPickFallback, modifier = Modifier.fillMaxWidth()) {
             Text(if (m.fallback == null) "Tidak ada" else vm.store.modelLabel(m.fallback), maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -44,8 +44,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toast = _toast.asSharedFlow()
 
-    private val _running = MutableStateFlow<Set<String>>(emptySet())
-    val running = _running.asStateFlow()
+    val running = lumi.runs.running
 
     private val _busy = MutableStateFlow<Set<String>>(emptySet())
     /** Kunci aksi yang sedang berjalan (push, unduh, dll) untuk indikator loading. */
@@ -54,10 +53,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _login = MutableStateFlow(LoginState())
     val login = _login.asStateFlow()
 
-    private val jobs = mutableMapOf<String, Job>()
     private var loginJob: Job? = null
 
     fun toast(msg: String) { _toast.tryEmit(msg) }
+
+    init {
+        viewModelScope.launch { lumi.runs.errors.collect { toast(it) } }
+    }
 
     private fun action(key: String, block: suspend () -> Unit) {
         if (key in _busy.value) return
@@ -126,7 +128,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun send(convId: String, text: String, attachments: List<Attachment>) {
-        if (convId in _running.value) return
+        if (convId in running.value) return
         val conv = store.conversation(convId) ?: return
         if (text.isBlank() && attachments.isEmpty()) return
         val userMsg = Message(role = "user", content = text.trim(), attachments = attachments)
@@ -142,29 +144,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Minta AI menjelaskan hasil skill yang baru masuk. */
     fun continueConversation(convId: String) = runEngine(convId)
 
-    private fun runEngine(convId: String) {
+    private fun runEngine(convId: String) = lumi.runs.run(convId)
+
+    /** Ulangi giliran terakhir (hapus jawaban yang gagal, kirim ulang). */
+    fun retry(convId: String) {
+        if (convId in running.value) return
         val conv = store.conversation(convId) ?: return
-        _running.update { it + convId }
-        jobs[convId] = viewModelScope.launch {
-            try {
-                if (conv.mode == "team") engine.runTeam(convId) else engine.runSolo(convId)
-            } catch (e: CancellationException) {
-                store.editConversation(convId, persist = true) { c ->
-                    c.copy(messages = c.messages.map { if (it.streaming) it.copy(streaming = false) else it })
-                }
-            } catch (e: Exception) {
-                toast(e.message ?: "Gagal")
-                store.editConversation(convId, persist = true) { c ->
-                    c.copy(messages = c.messages.map { if (it.streaming) it.copy(streaming = false, error = e.message) else it })
-                }
-            } finally {
-                _running.update { it - convId }
-                jobs.remove(convId)
-            }
+        val lastUser = conv.messages.indexOfLast { it.role == "user" }
+        if (lastUser < 0) return
+        store.editConversation(convId, persist = true) { it.copy(messages = it.messages.take(lastUser + 1)) }
+        runEngine(convId)
+    }
+
+    /** Cek dukungan effort untuk model yang belum diketahui (provider selain OpenRouter). */
+    fun probeEffort(ref: com.vickvam.lumi.data.ModelRef?) {
+        if (ref == null) return
+        val info = store.model(ref) ?: return
+        if (info.supportsReasoning != null) return
+        action("probe_${ref.providerId}_${ref.modelId}") {
+            val p = store.provider(ref.providerId) ?: return@action
+            val ok = LlmClient.probeReasoning(p, store.apiKey(p.id), ref.modelId)
+            val list = store.models.value[p.id].orEmpty().map { if (it.id == ref.modelId) it.copy(supportsReasoning = ok) else it }
+            store.setModels(p.id, list)
         }
     }
 
-    fun stop(convId: String) { jobs[convId]?.cancel() }
+    fun stop(convId: String) = lumi.runs.stop(convId)
 
     fun renameConversation(convId: String, title: String) =
         store.editConversation(convId, persist = true) { it.copy(title = title) }

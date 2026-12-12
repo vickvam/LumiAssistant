@@ -119,6 +119,7 @@ data class Message(
     val reasoning: String = "",
     val reasoningMs: Long = 0,
     val streaming: Boolean = false,
+    val liveTps: Double = 0.0,
     val attachments: List<Attachment> = emptyList(),
     val images: List<String> = emptyList(),
     val stats: Stats? = null,

@@ -159,6 +159,7 @@ Aturan umum:
                 val reasoning = StringBuilder()
                 val images = mutableListOf<String>()
                 var lastPush = 0L
+                var firstAt = 0L
                 val reasoningStart = System.currentTimeMillis()
                 val payload = withContext(Dispatchers.IO) { build(t.info, t.provider) }
                 val result = LlmClient.streamChat(t.provider, t.key, t.info, ref.modelId, payload, member.effort) { d ->
@@ -166,13 +167,16 @@ Aturan umum:
                     reasoning.append(d.reasoning)
                     images += d.images
                     val now = System.currentTimeMillis()
+                    if (firstAt == 0L) firstAt = now
                     if (now - lastPush > 60 || d.images.isNotEmpty()) {
                         lastPush = now
                         val c = content.toString()
                         val r = reasoning.toString()
                         val rMs = if (c.isEmpty() && r.isNotEmpty()) now - reasoningStart else 0L
+                        val elapsed = now - firstAt
+                        val tps = if (elapsed > 400) (c.length + r.length) / 3.5 * 1000.0 / elapsed else 0.0
                         store.editMessage(convId, msgId) { m ->
-                            m.copy(content = c, reasoning = r, reasoningMs = if (rMs > 0) rMs else m.reasoningMs)
+                            m.copy(content = c, reasoning = r, reasoningMs = if (rMs > 0) rMs else m.reasoningMs, liveTps = tps)
                         }
                     }
                 }
@@ -186,6 +190,7 @@ Aturan umum:
                         images = saved,
                         stats = result.stats,
                         streaming = false,
+                        liveTps = 0.0,
                         error = null,
                     )
                 }

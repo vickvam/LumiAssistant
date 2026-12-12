@@ -261,7 +261,9 @@ object LlmClient {
             ?: u?.get("cache_read_input_tokens").int() ?: 0
         val reasoningTokens = u?.get("completion_tokens_details").obj()?.get("reasoning_tokens").int()
             ?: if (reasoning.isNotEmpty() && u == null) estimateTokens(reasoning.toString()) else 0
-        val genSeconds = ((if (lastToken > firstToken) lastToken - firstToken else end - start).coerceAtLeast(1)) / 1000.0
+        val streamMs = lastToken - firstToken
+        val genMs = if (firstToken > 0 && streamMs >= 500) streamMs else (end - (if (firstToken > 0) firstToken else start))
+        val genSeconds = genMs.coerceAtLeast(250) / 1000.0
         val cost = u?.get("cost").num() ?: model?.let { m ->
             val pp = m.promptPrice; val cp = m.completionPrice
             if (pp == null || cp == null) null
@@ -283,6 +285,33 @@ object LlmClient {
                 cost = cost,
             ),
         )
+    }
+
+    /** Cek apakah model benar-benar mendukung effort/reasoning dengan permintaan uji kecil. */
+    suspend fun probeReasoning(p: Provider, apiKey: String, modelId: String): Boolean = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("model", modelId)
+            put("messages", JsonArray(listOf(buildJsonObject { put("role", "user"); put("content", "Jawab satu kata: halo") })))
+            put("max_tokens", 64)
+            put("stream", false)
+            if (isOpenRouter(p)) put("reasoning", buildJsonObject { put("effort", "low") }) else put("reasoning_effort", "low")
+        }
+        val req = Request.Builder().url(url(p, "/chat/completions"))
+            .header("Authorization", "Bearer $apiKey")
+            .post(body.toString().toRequestBody(Http.JSON)).build()
+        try {
+            Http.client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext false
+                val o = LumiJson.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                val msg = (o["choices"] as? JsonArray)?.firstOrNull().obj()?.get("message").obj()
+                val hasText = !msg?.get("reasoning").str().isNullOrBlank() || !msg?.get("reasoning_content").str().isNullOrBlank() ||
+                    msg?.get("content").str()?.contains("<think>") == true
+                val tokens = o["usage"].obj()?.get("completion_tokens_details").obj()?.get("reasoning_tokens").int() ?: 0
+                hasText || tokens > 0
+            }
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun parseError(body: String): String? = try {

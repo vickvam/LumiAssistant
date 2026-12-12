@@ -62,6 +62,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,17 +125,29 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
         }
     }
 
-    val lastLen = conv.messages.lastOrNull()?.let { it.content.length + it.reasoning.length } ?: 0
-    LaunchedEffect(conv.messages.size) {
-        if (conv.messages.isNotEmpty()) listState.animateScrollToItem(listState.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
-    }
-    LaunchedEffect(lastLen) {
-        val info = listState.layoutInfo
-        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-        if (isRunning && lastVisible >= info.totalItemsCount - 1) {
-            listState.scrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0), Int.MAX_VALUE / 2)
+    // Ikuti pesan terbaru, kecuali user sedang menggulir ke atas.
+    var follow by remember { mutableStateOf(true) }
+    suspend fun scrollToEnd() {
+        val total = listState.layoutInfo.totalItemsCount
+        if (total > 0) {
+            listState.scrollToItem(total - 1)
+            listState.scrollBy(100_000f)
         }
     }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }.collect { (scrolling, canFwd) ->
+            if (!canFwd) follow = true else if (scrolling) follow = false
+        }
+    }
+    val streamLen = conv.messages.sumOf { if (it.streaming) it.content.length + it.reasoning.length else 0 }
+    LaunchedEffect(conv.messages.size) {
+        follow = true
+        scrollToEnd()
+    }
+    LaunchedEffect(streamLen) {
+        if (follow && isRunning) scrollToEnd()
+    }
+    val jumpToLatest: () -> Unit = { follow = true; scope.launch { kotlinx.coroutines.delay(50); scrollToEnd() } }
 
     val subtitle = if (conv.mode == "team") "Team · ${conv.members.size} model" else vm.store.modelLabel(conv.members.firstOrNull()?.model)
     val actionSkills = skills.filter { it.id in conv.activeSkills && it.workflow != null }
@@ -189,7 +203,11 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
                             onExplain = { vm.continueConversation(convId) },
                         )
                         m.role == "user" -> UserBubble(vm, m, actionSkills.map { it.id to it.name }, busy, onRunSkill = { sid -> vm.runSkill(convId, m.id, sid) }, onView = { viewer = it })
-                        else -> AssistantBubble(vm, conv, m, busy, onView = { viewer = it })
+                        else -> AssistantBubble(
+                            vm, conv, m, busy, onView = { viewer = it }, onExpandThinking = jumpToLatest,
+                            canRetry = !isRunning && m.error != null && index >= conv.messages.indexOfLast { it.role == "user" },
+                            onRetry = { vm.retry(convId) },
+                        )
                     }
                 }
             }
@@ -350,7 +368,16 @@ private fun ToolResultCard(m: Message, isLast: Boolean, onExplain: () -> Unit) {
 }
 
 @Composable
-private fun AssistantBubble(vm: MainViewModel, conv: Conversation, m: Message, busy: Set<String>, onView: (String) -> Unit) {
+private fun AssistantBubble(
+    vm: MainViewModel,
+    conv: Conversation,
+    m: Message,
+    busy: Set<String>,
+    onView: (String) -> Unit,
+    onExpandThinking: () -> Unit,
+    canRetry: Boolean,
+    onRetry: () -> Unit,
+) {
     val role = Roles.byId(m.authorRole)
     val isFinal = m.kind == MsgKind.FINAL
     val shape = RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
@@ -378,10 +405,17 @@ private fun AssistantBubble(vm: MainViewModel, conv: Conversation, m: Message, b
             }
         }
         if (m.reasoning.isNotBlank()) {
-            ThinkingBox(m.reasoning, thinkingNow = m.streaming && m.content.isEmpty(), ms = m.reasoningMs)
+            ThinkingBox(
+                m.reasoning, thinkingNow = m.streaming && m.content.isEmpty(), ms = m.reasoningMs,
+                liveTps = if (m.content.isEmpty()) m.liveTps else 0.0,
+                onExpand = { if (m.streaming) onExpandThinking() },
+            )
         }
         if (m.content.isNotEmpty()) {
             MarkdownText(m.content)
+            if (m.streaming && m.liveTps > 0) {
+                Text(String.format("✍️ Mengetik · %.1f tok/dtk", m.liveTps), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            }
         } else if (m.streaming && m.reasoning.isEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
@@ -398,7 +432,12 @@ private fun AssistantBubble(vm: MainViewModel, conv: Conversation, m: Message, b
                 }
             }
         }
-        m.error?.let { Text("⚠️ $it", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        m.error?.let {
+            val friendly = if (it.contains("abort", true) || it.contains("reset", true) || it.contains("timeout", true) || it.contains("closed", true))
+                "Koneksi terputus ($it). Tekan Coba lagi." else it
+            Text("⚠️ $friendly", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            if (canRetry) OutlinedButton(onClick = onRetry) { Text("↻ Coba lagi") }
+        }
         m.project?.let { ProjectCard(vm, conv, m, busy) }
         m.stats?.let { StatsRow(it) }
     }

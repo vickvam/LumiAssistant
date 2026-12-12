@@ -162,7 +162,7 @@ fun MarkdownText(text: String, color: Color = MaterialTheme.colorScheme.onSurfac
 // ------------------------------------------------------------------
 
 @Composable
-fun ThinkingBox(reasoning: String, thinkingNow: Boolean, ms: Long) {
+fun ThinkingBox(reasoning: String, thinkingNow: Boolean, ms: Long, liveTps: Double = 0.0, onExpand: () -> Unit = {}) {
     var expanded by remember { mutableStateOf(false) }
     val long = reasoning.length > 300 || reasoning.count { it == '\n' } > 4
     Column(
@@ -177,7 +177,7 @@ fun ThinkingBox(reasoning: String, thinkingNow: Boolean, ms: Long) {
             }
             val secs = ms / 1000
             Text(
-                if (thinkingNow) "Berpikir…" + (if (secs > 0) " ${secs} dtk" else "")
+                if (thinkingNow) "Berpikir…" + (if (secs > 0) " ${secs} dtk" else "") + (if (liveTps > 0) String.format(" · %.1f tok/dtk", liveTps) else "")
                 else "💭 Proses berpikir" + (if (secs > 0) " · ${secs} dtk" else ""),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
@@ -201,7 +201,7 @@ fun ThinkingBox(reasoning: String, thinkingNow: Boolean, ms: Long) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 4.dp).clickable { expanded = !expanded },
+                modifier = Modifier.padding(top = 4.dp).clickable { expanded = !expanded; if (expanded) onExpand() },
             )
         }
     }
@@ -224,7 +224,7 @@ fun StatsRow(s: Stats) {
         if (s.cached > 0) add("⚡ cache ${fmtK(s.cached)}")
         add(String.format("%.1f tok/dtk", s.tps))
         if (s.ttftMs > 0) add(String.format("TTFT %.1f dtk", s.ttftMs / 1000.0))
-        s.cost?.let { add(fmtCost(it)) }
+        s.cost?.let { add(if (it == 0.0) "gratis" else fmtCost(it)) }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         items.forEach { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)) }
@@ -359,8 +359,17 @@ fun ModelPickerDialog(
 }
 
 @Composable
-fun EffortSelector(info: ModelInfo?, value: String, onChange: (String) -> Unit) {
-    if (info?.supportsReasoning == true) {
+fun EffortSelector(info: ModelInfo?, value: String, checking: Boolean = false, onChange: (String) -> Unit) {
+    if (info == null) return
+    if (checking) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+            Spacer(Modifier.width(6.dp))
+            Text("Memeriksa dukungan effort…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
+    if (info.supportsReasoning == true) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Effort", style = MaterialTheme.typography.labelMedium)
             listOf("default" to "Bawaan", "low" to "Low", "medium" to "Medium", "high" to "High").forEach { (k, label) ->
@@ -369,7 +378,7 @@ fun EffortSelector(info: ModelInfo?, value: String, onChange: (String) -> Unit) 
         }
     } else {
         Text(
-            "Effort: bawaan model",
+            "Model ini tidak punya pengaturan effort",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

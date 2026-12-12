@@ -57,6 +57,7 @@ fun GradientHeader(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
+    bottom: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
     Box(
@@ -85,6 +86,22 @@ fun GradientHeader(
 }
 
 @Composable
+private fun HeaderWithBottom(header: @Composable () -> Unit, bottom: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(LumiColors.gradientH)) {
+        header()
+        Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { bottom() }
+    }
+}
+
+@Composable
+fun HeaderPill(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f))
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp)
+    ) { Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+}
+
+@Composable
 fun HeaderTextButton(text: String, onClick: () -> Unit) {
     TextButton(onClick = onClick) { Text(text, color = Color.White, fontSize = 14.sp) }
 }
@@ -107,11 +124,19 @@ fun HomeScreen(
 
     Scaffold(
         topBar = {
-            GradientHeader("Lumi Assistant", "Chat dengan AI, solo atau tim") {
-                HeaderTextButton("Provider", onProviders)
-                HeaderTextButton("Skill", onSkills)
-                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Pengaturan", tint = Color.White) }
-            }
+            HeaderWithBottom(
+                header = {
+                    GradientHeader("Lumi Assistant", "Chat dengan AI, solo atau tim") {
+                        IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Pengaturan", tint = Color.White) }
+                    }
+                },
+                bottom = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeaderPill("🔌 Provider", onProviders)
+                        HeaderPill("🧩 Skill", onSkills)
+                    }
+                },
+            )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
