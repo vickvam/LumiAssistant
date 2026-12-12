@@ -182,6 +182,8 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
     val subtitle = if (conv.mode == "team") "Team · ${conv.members.size} model" else vm.store.modelLabel(conv.members.firstOrNull()?.model)
     val actionSkills = skills.filter { it.id in conv.activeSkills && it.workflow != null }
 
+    androidx.activity.compose.BackHandler(enabled = viewer != null) { viewer = null }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
@@ -247,6 +249,9 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
         }
     }
 
+    viewer?.let { path -> ImageViewer(vm, path) { viewer = null } }
+    }
+
     if (showStats) StatsDialog(vm, conv) { showStats = false }
     if (showSummary) AlertDialog(
         onDismissRequest = { showSummary = false },
@@ -277,7 +282,6 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
         )
     }
     if (confirmDelete) DeleteConversationDialog(vm, conv) { confirmDelete = false }
-    viewer?.let { path -> ImageViewer(vm, path) { viewer = null } }
 }
 
 @Composable
@@ -665,53 +669,47 @@ private fun StatsDialog(vm: MainViewModel, conv: Conversation, onDismiss: () -> 
 private fun ImageViewer(vm: MainViewModel, path: String, onDismiss: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    Column(
+        Modifier.fillMaxSize().background(Color.Black)
+            .pointerInput(Unit) { detectTapGestures { } } // tahan sentuhan agar tidak tembus ke chat
     ) {
-        Column(Modifier.fillMaxSize().background(Color.Black)) {
-            Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    if (scale > 1f) String.format("%.1fx", scale) else "Cubit atau ketuk 2x untuk zoom",
-                    color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.weight(1f),
-                )
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f)).clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Close, "Tutup", tint = Color.White) }
-            }
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
             Box(
-                Modifier.weight(1f).fillMaxWidth().clipToBounds()
-                    .pointerInput(Unit) {
-                        detectTapGestures(onDoubleTap = {
-                            if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
-                        })
-                    }
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 6f)
-                            offset = if (scale == 1f) Offset.Zero else offset + pan
-                        }
-                    },
+                Modifier.size(42.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f)).clickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center,
-            ) {
-                LocalImage(
-                    path,
-                    Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
-                    maxPx = 2400, keepRatio = false,
-                )
-            }
-            Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                ViewerButton("⬇  Unduh", Modifier.weight(1f)) { vm.downloadImage(path) }
-                val ctx = LocalContext.current
-                ViewerButton("↗  Bagikan", Modifier.weight(1f)) { shareFile(ctx, path) }
-            }
+            ) { Icon(Icons.Filled.Close, "Tutup", tint = Color.White) }
+        }
+        Box(
+            Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                .pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = {
+                        if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
+                    })
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        scale = (scale * zoom).coerceIn(1f, 6f)
+                        offset = if (scale == 1f) Offset.Zero else offset + pan
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            LocalImage(
+                path,
+                Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
+                maxPx = 2400, keepRatio = false,
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ViewerButton("⬇  Unduh", Modifier.weight(1f)) { vm.downloadImage(path) }
+            val ctx = LocalContext.current
+            ViewerButton("↗  Bagikan", Modifier.weight(1f)) { shareFile(ctx, path) }
         }
     }
 }

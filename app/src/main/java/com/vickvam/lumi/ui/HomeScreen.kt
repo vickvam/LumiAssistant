@@ -25,6 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.foundation.border
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -125,23 +128,39 @@ fun HomeScreen(
         ) {
             item {
                 Row(
-                    Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(top = 12.dp),
+                    Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(top = 12.dp)
+                        .glass(RoundedCornerShape(28.dp), glassColor(), glassBorder())
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LumiLogo(44.dp)
+                    Box(
+                        Modifier.size(52.dp).clip(CircleShape).background(LumiColors.Sky.copy(alpha = 0.25f)),
+                        contentAlignment = Alignment.Center,
+                    ) { LumiLogo(42.dp) }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Lumi Assistant", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                         Text(
-                            settings.githubLogin?.let { "🐙 $it" } ?: "GitHub belum terhubung",
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            "Lumi Assistant",
+                            style = androidx.compose.ui.text.TextStyle(brush = LumiColors.gradientH, fontWeight = FontWeight.Bold, fontSize = 21.sp),
                         )
+                        Spacer(Modifier.height(3.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val connected = settings.githubLogin != null
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(if (connected) Color(0xFF2EBD6B) else Color(0xFFE0A100)))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                settings.githubLogin?.let { "GitHub · $it" } ?: "GitHub belum terhubung",
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                            )
+                        }
                     }
                     Box(
-                        Modifier.size(44.dp).glass(CircleShape, glassColor(), glassBorder()).clickable(onClick = onSettings),
+                        Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), CircleShape)
+                            .clickable(onClick = onSettings),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.Settings, "Pengaturan", tint = MaterialTheme.colorScheme.onSurface)
+                        Icon(Icons.Filled.Settings, "Pengaturan", tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
             }
@@ -161,10 +180,18 @@ fun HomeScreen(
                         Spacer(Modifier.height(4.dp))
                         Text("Solo atau tim hingga 10 AI", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, maxLines = 1)
                         Spacer(Modifier.height(14.dp))
-                        Box(
-                            Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.25f))
-                                .padding(horizontal = 14.dp, vertical = 7.dp)
-                        ) { Text("Mulai  →", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
+                        Row(
+                            Modifier.clip(RoundedCornerShape(50)).background(Color.White)
+                                .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Mulai", color = LumiColors.Deep, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Box(
+                                Modifier.size(30.dp).clip(CircleShape).background(LumiColors.gradientH),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                        }
                     }
                 }
             }
@@ -220,23 +247,39 @@ private fun QuickTile(emoji: String, title: String, sub: String, modifier: Modif
 private fun ConversationRow(c: Conversation, running: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp), glassColor(), glassBorder())
-            .clickable(onClick = onClick).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            .clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val role = Roles.byId(c.members.firstOrNull()?.roleId)
-        IconBadge(if (c.mode == "team") "👥" else role.emoji, 44.dp, tint = if (c.mode == "team") Color(0xFF7C5CFF) else null)
+        IconBadge(if (c.mode == "team") "👥" else role.emoji, 46.dp, tint = if (c.mode == "team") Color(0xFF7C5CFF) else LumiColors.Blue)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(c.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tag(if (c.mode == "team") "Team · ${c.members.size}" else "Solo")
-                if (c.repo != null) Tag("GitHub")
-                if (running) Tag("menjawab…", highlight = true)
-                Text(dateFmt.format(Date(c.updatedAt)), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(c.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            val meta = buildString {
+                append(if (c.mode == "team") "Team · ${c.members.size} model" else "Solo")
+                if (c.repo != null) append(" · GitHub")
+                append(" · ").append(dateFmt.format(Date(c.updatedAt)))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (running) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(LumiColors.Blue))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    if (running) "Sedang menjawab…" else meta,
+                    fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-        TextButton(onClick = onDelete) { Text("Hapus", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
+                .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f), CircleShape)
+                .clickable(onClick = onDelete),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.Delete, "Hapus", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) }
     }
 }
 
