@@ -40,6 +40,12 @@ Aturan umum:
 ```file:path/relatif/NamaFile.ext
 (isi file)
 ```
+- Jika kamu menawarkan beberapa pilihan kepada pengguna (mis. "mau lanjut A atau B?"), tulis pilihan itu di akhir jawaban dalam blok:
+```choices
+Teks pilihan pertama
+Teks pilihan kedua
+```
+  Satu pilihan per baris, singkat (maks 8 kata), ditulis sebagai kalimat yang akan dikirim pengguna. Pilihan akan tampil sebagai tombol.
   Untuk aplikasi Android, sertakan settings.gradle.kts, build.gradle.kts, app/build.gradle.kts, AndroidManifest.xml dan kode sumber agar bisa dibangun otomatis di GitHub Actions (Gradle 8.11, AGP 8.7.3, Kotlin 2.0.21, JDK 17).
 """.trim()
 

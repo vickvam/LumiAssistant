@@ -222,6 +222,8 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
                             vm, conv, m, busy, onView = { viewer = it }, onExpandThinking = jumpToLatest,
                             canRetry = !isRunning && m.error != null && index >= conv.messages.indexOfLast { it.role == "user" },
                             onRetry = { vm.retry(convId) },
+                            canChoose = !isRunning && index == conv.messages.lastIndex,
+                            onChoose = { choice -> vm.send(convId, choice, emptyList()) },
                         )
                     }
                 }
@@ -382,6 +384,8 @@ private fun AssistantBubble(
     onExpandThinking: () -> Unit,
     canRetry: Boolean,
     onRetry: () -> Unit,
+    canChoose: Boolean = false,
+    onChoose: (String) -> Unit = {},
 ) {
     val role = Roles.byId(m.authorRole)
     val isFinal = m.kind == MsgKind.FINAL
@@ -416,8 +420,9 @@ private fun AssistantBubble(
                 onExpand = { if (m.streaming) onExpandThinking() },
             )
         }
+        val (bodyText, choices) = remember(m.content) { splitChoices(m.content) }
         if (m.content.isNotEmpty()) {
-            MarkdownText(m.content)
+            MarkdownText(bodyText)
             if (m.streaming && m.liveTps > 0) {
                 Text(String.format("✍️ Mengetik · %.1f tok/dtk", m.liveTps), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             }
@@ -434,6 +439,24 @@ private fun AssistantBubble(
                 Row {
                     TextButton(onClick = { vm.downloadImage(path) }, enabled = "dl_$path" !in busy) { Text("⬇ Unduh") }
                     ShareButton(path)
+                }
+            }
+        }
+        if (choices.isNotEmpty() && !m.streaming) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                choices.forEach { c ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(if (canChoose) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (canChoose) 0.35f else 0.1f), RoundedCornerShape(16.dp))
+                            .clickable(enabled = canChoose) { onChoose(c) }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(c, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium,
+                            color = if (canChoose) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("→", color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
@@ -457,8 +480,8 @@ private fun ShareButton(path: String) {
 @Composable
 private fun ProjectCard(vm: MainViewModel, conv: Conversation, m: Message, busy: Set<String>) {
     val p = m.project ?: return
-    val loggedIn = vm.store.settings.collectAsState().value.githubLogin != null
-    val uri = LocalUriHandler.current
+    val ctx = LocalContext.current
+    val statuses by vm.status.collectAsState()
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
             .background(Brush.linearGradient(listOf(LumiColors.Sky.copy(alpha = 0.25f), LumiColors.Blue.copy(alpha = 0.18f))))
@@ -469,15 +492,13 @@ private fun ProjectCard(vm: MainViewModel, conv: Conversation, m: Message, busy:
             "📦 Proyek · ${p.fileCount} file" + if (p.isAndroid) " · Android" else "",
             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
-        Text(
-            "Belum ada yang diunduh. Pilih aksi di bawah.",
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-        )
         p.status?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimaryContainer) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { vm.downloadProjectZip(conv.id, m.id) }, enabled = "zip_${m.id}" !in busy) { Text("⬇ Unduh ZIP") }
+            OutlinedButton(onClick = { vm.downloadProjectZip(conv.id, m.id) }, enabled = "zip_${m.id}" !in busy) {
+                Text(if ("zip_${m.id}" in busy) "Menyimpan…" else "⬇ Unduh ZIP")
+            }
             OutlinedButton(
-                onClick = { if (loggedIn) vm.pushProject(conv.id, m.id) else vm.toast("Login GitHub dulu di Pengaturan.") },
+                onClick = { vm.pushProject(conv.id, m.id) },
                 enabled = "push_${m.id}" !in busy,
             ) {
                 Text(
@@ -489,9 +510,25 @@ private fun ProjectCard(vm: MainViewModel, conv: Conversation, m: Message, busy:
                 )
             }
             if (p.apkUrl != null) {
-                OutlinedButton(onClick = { vm.downloadApk(conv.id, m.id) }, enabled = "apk_${m.id}" !in busy) { Text("⬇ Unduh APK") }
+                OutlinedButton(onClick = { vm.downloadApk(conv.id, m.id) }, enabled = "apk_${m.id}" !in busy) {
+                    Text(if ("apk_${m.id}" in busy) "Mengunduh…" else "⬇ Unduh APK")
+                }
             }
-            p.repo?.let { r -> TextButton(onClick = { uri.openUri("https://github.com/$r") }) { Text("Buka repo") } }
+            p.repo?.let { r ->
+                OutlinedButton(onClick = {
+                    try {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/$r")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (e: Exception) {
+                        vm.setStatus("repo_${m.id}", "⚠️ Tidak ada browser untuk membuka github.com/$r")
+                    }
+                }) { Text("🔗 Buka repo") }
+            }
+        }
+        listOf("zip_", "push_", "apk_", "repo_").mapNotNull { statuses[it + m.id] }.forEach { st ->
+            Text(
+                st, fontSize = 12.sp,
+                color = if (st.startsWith("⚠️")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
+            )
         }
     }
 }
@@ -703,4 +740,18 @@ private fun shareFile(ctx: android.content.Context, path: String) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     ctx.startActivity(Intent.createChooser(intent, "Bagikan"))
+}
+
+
+/** Pisahkan blok ```choices dari jawaban: kembalikan (teks tanpa blok, daftar pilihan). */
+private fun splitChoices(content: String): Pair<String, List<String>> {
+    val re = Regex("```choices\\s*\\n([\\s\\S]*?)```")
+    val m = re.find(content) ?: run {
+        val open = content.indexOf("```choices")
+        return (if (open >= 0) content.substring(0, open).trimEnd() else content) to emptyList()
+    }
+    val choices = m.groupValues[1].lines()
+        .map { it.trim().removePrefix("-").removePrefix("•").trim().replace(Regex("^\\d+[.)]\\s*"), "") }
+        .filter { it.isNotEmpty() }.take(6)
+    return content.replace(m.value, "").trimEnd() to choices
 }

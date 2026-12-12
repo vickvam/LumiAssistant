@@ -64,15 +64,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { lumi.runs.errors.collect { toast(it) } }
     }
 
+    private val _status = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Hasil terakhir tiap aksi (ditampilkan langsung di kartu, bukan hanya Toast). */
+    val status = _status.asStateFlow()
+    fun setStatus(key: String, text: String) = _status.update { it + (key to text) }
+
     private fun action(key: String, block: suspend () -> Unit) {
         if (key in _busy.value) return
         _busy.update { it + key }
+        _status.update { it - key }
         viewModelScope.launch {
             try {
                 block()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                setStatus(key, "⚠️ " + (e.message ?: "Terjadi kesalahan"))
                 toast(e.message ?: "Terjadi kesalahan")
             } finally {
                 _busy.update { it - key }
@@ -228,6 +235,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Files.zip(files.map { it.first to it.second.toByteArray() }, tmp)
         val saved = Files.saveToDownloads(getApplication<Application>(), tmp, "${ProjectParser.slug(conv.title)}_${stamp()}.zip", "application/zip")
         tmp.delete()
+        setStatus("zip_$msgId", "✅ Tersimpan di $saved")
         toast("Tersimpan di $saved")
     }
 
@@ -239,6 +247,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val name = url.substringAfterLast('/').ifEmpty { "app.apk" }
         val saved = Files.saveToDownloads(getApplication<Application>(), tmp, name, "application/vnd.android.package-archive")
         tmp.delete()
+        setStatus("apk_$msgId", "✅ APK tersimpan di $saved")
         toast("APK tersimpan di $saved")
     }
 
@@ -256,6 +265,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val conv = store.conversation(convId) ?: return@action
         val files = engine.projectFiles(conv, msgId)
         if (files.isEmpty()) throw IllegalStateException("Tidak ada file proyek di pesan ini.")
+        if (store.githubToken == null) throw IllegalStateException("Login GitHub dulu di Pengaturan.")
         val (token, repo) = ensureRepo(conv)
         val android = ProjectParser.isAndroid(files)
         val repoFiles = files.map { RepoFile(it.first, it.second.toByteArray()) }.toMutableList()
@@ -273,6 +283,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         store.persistConversation(convId)
         if (android) lumi.runs.watch(WatchJob(repo, convId, msgId, "build", null, System.currentTimeMillis()))
+        setStatus("push_$msgId", "✅ Ter-push ke github.com/$repo")
         toast("Proyek di-push ke $repo")
     }
 
