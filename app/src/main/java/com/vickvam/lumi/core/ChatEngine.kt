@@ -206,6 +206,8 @@ Teks pilihan kedua
                 throw e
             } catch (e: Exception) {
                 lastError = e
+                // Never silently move plan usage to a paid API key.
+                if (ref.providerId.startsWith("plan-")) break
             }
         }
         store.editMessage(convId, msgId) {

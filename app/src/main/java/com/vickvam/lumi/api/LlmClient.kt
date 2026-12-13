@@ -67,6 +67,7 @@ object LlmClient {
     private fun url(p: Provider, path: String) = p.baseUrl.trimEnd('/') + path
 
     suspend fun fetchModels(p: Provider, apiKey: String): List<ModelInfo> = withContext(Dispatchers.IO) {
+        if (p.isPlan) return@withContext PlanResponses.models(p.id)
         val req = Request.Builder().url(url(p, "/models"))
             .header("Authorization", "Bearer $apiKey")
             .get().build()
@@ -119,6 +120,9 @@ object LlmClient {
         effort: String,
         onDelta: (StreamDelta) -> Unit,
     ): ChatResult = withContext(Dispatchers.IO) {
+        if (p.isPlan) return@withContext PlanResponses.stream(
+            p.id, modelId, messages, if (model?.supportsReasoning == true) effort else "default", onDelta
+        )
         val openRouter = isOpenRouter(p)
         val body = buildJsonObject {
             put("model", modelId)
@@ -289,6 +293,7 @@ object LlmClient {
 
     /** Cek apakah model benar-benar mendukung effort/reasoning dengan permintaan uji kecil. */
     suspend fun probeReasoning(p: Provider, apiKey: String, modelId: String): Boolean = withContext(Dispatchers.IO) {
+        if (p.isPlan) return@withContext false
         val body = buildJsonObject {
             put("model", modelId)
             put("messages", JsonArray(listOf(buildJsonObject { put("role", "user"); put("content", "Jawab satu kata: halo") })))

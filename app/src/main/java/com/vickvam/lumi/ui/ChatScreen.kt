@@ -555,6 +555,12 @@ private fun InputBar(
             .glass(RoundedCornerShape(28.dp), glassColor(), glassBorder())
             .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
+        if (conv.members.any { it.model?.providerId?.startsWith("plan-") == true }) {
+            val handler = LocalUriHandler.current
+            TextButton(onClick = { handler.openUri("https://chatgpt.com/settings/usage") }) {
+                Text("Paket ChatGPT · Kelola penggunaan", fontSize = 12.sp)
+            }
+        }
         if (pending.isNotEmpty() || importing) {
             AttachmentChips(pending, light = false, onView = {}, onRemove = { pending.remove(it) })
             if (importing) Text("Menyalin file…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

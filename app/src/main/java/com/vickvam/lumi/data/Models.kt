@@ -10,7 +10,9 @@ data class Provider(
     val id: String = newId(),
     val name: String,
     val baseUrl: String,
-)
+) {
+    val isPlan: Boolean get() = id.startsWith("plan-")
+}
 
 @Serializable
 data class ModelInfo(

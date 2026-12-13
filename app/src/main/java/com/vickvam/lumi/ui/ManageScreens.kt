@@ -61,13 +61,28 @@ fun ProvidersScreen(vm: MainViewModel, onBack: () -> Unit) {
     val providers by vm.store.providers.collectAsState()
     val models by vm.store.models.collectAsState()
     val busy by vm.busy.collectAsState()
+    val status by vm.status.collectAsState()
+    val welcome by vm.welcomePlan.collectAsState()
+    val loggingIn by vm.planLoginPending.collectAsState()
+    val uri = LocalUriHandler.current
+    val connecting = "plan" in busy
+    val openLogin: (String) -> Unit = { uri.openUri(it) }
+    if (welcome) {
+        val dismiss = {
+            vm.store.secure.put("plan_welcome", "yes")
+            vm.welcomePlan.value = false
+        }
+        AlertDialog(onDismissRequest = dismiss, title = { Text("Paket ChatGPT terhubung") },
+            text = { Text("Permintaan dengan model ini memakai kuota paket ChatGPT. Kelola penggunaan di pengaturan ChatGPT.") },
+            confirmButton = { TextButton(onClick = dismiss) { Text("Mengerti") } })
+    }
     var editing by remember { mutableStateOf<Provider?>(null) }
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Provider?>(null) }
 
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        topBar = { GradientHeader("Provider API", onBack = onBack) },
+        topBar = { GradientHeader("Provider", onBack = onBack) },
         floatingActionButton = {
             FloatingActionButton(onClick = { adding = true }, containerColor = MaterialTheme.colorScheme.primary) {
                 Icon(Icons.Filled.Add, "Tambah")
@@ -85,25 +100,42 @@ fun ProvidersScreen(vm: MainViewModel, onBack: () -> Unit) {
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (providers.isEmpty()) item {
-                SectionCard { Text("Belum ada provider. Tekan + untuk menambahkan.") }
+            item {
+                SectionCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("ChatGPT Subscription", fontWeight = FontWeight.SemiBold)
+                        Text("Gunakan kuota paket ChatGPT yang memenuhi syarat tanpa API key. Setelah login di browser, kembali ke Lumi.", fontSize = 13.sp)
+                        if (connecting) {
+                            CircularProgressIndicator(Modifier.size(18.dp))
+                            if (loggingIn) TextButton(onClick = { vm.cancelPlanLogin() }) { Text("Batalkan login") }
+                        } else {
+                            Button(onClick = { vm.connectPlan(null, openLogin) }) { Text("Continue with ChatGPT") }
+                        }
+                        TextButton(onClick = { uri.openUri("https://chatgpt.com/settings/usage") }) { Text("Kelola penggunaan") }
+                        status["plan"]?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                }
             }
             items(providers, key = { it.id }) { p ->
                 SectionCard {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        Text(p.baseUrl, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (p.isPlan) "Kuota ChatGPT" else p.baseUrl, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val list = models[p.id].orEmpty()
                         Text(
                             if (list.isEmpty()) "Model belum diambil" else
                                 "${list.size} model · ${list.count { it.supportsReasoning == true }} mendukung effort · ${list.count { it.outputImage }} bisa membuat gambar",
                             fontSize = 12.sp,
                         )
+                        if (p.isPlan) status["models_${p.id}"]?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        if (p.isPlan) {
+                            TextButton(enabled = !connecting, onClick = { vm.connectPlan(p, openLogin) }) { Text("Masuk kembali") }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if ("models_${p.id}" in busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             else TextButton(onClick = { vm.refreshModels(p.id) }) { Text("Ambil model") }
-                            TextButton(onClick = { editing = p }) { Text("Edit") }
-                            TextButton(onClick = { deleting = p }) { Text("Hapus", color = MaterialTheme.colorScheme.error) }
+                            if (!p.isPlan) TextButton(onClick = { editing = p }) { Text("Edit") }
+                            TextButton(enabled = !p.isPlan || !connecting, onClick = { deleting = p }) { Text(if (p.isPlan) "Keluar" else "Hapus", color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
@@ -121,8 +153,8 @@ fun ProvidersScreen(vm: MainViewModel, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Hapus ${p.name}?") },
-            text = { Text("API key dan daftar model provider ini akan dihapus dari HP.") },
-            confirmButton = { TextButton(onClick = { vm.store.deleteProvider(p.id); deleting = null }) { Text("Hapus", color = MaterialTheme.colorScheme.error) } },
+            text = { Text(if (p.isPlan) "Keluar dari ChatGPT dan hapus sesi serta daftar model dari HP?" else "API key dan daftar model provider ini akan dihapus dari HP.") },
+            confirmButton = { TextButton(onClick = { if (p.isPlan) vm.disconnectPlan(p) else vm.store.deleteProvider(p.id); deleting = null }) { Text("Hapus", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Batal") } },
         )
     }

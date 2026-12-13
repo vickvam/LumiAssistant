@@ -17,6 +17,7 @@ class LumiApp : Application() {
     override fun onCreate() {
         super.onCreate()
         store = AppStore(this)
+        com.vickvam.lumi.api.PlanAuth.vault = store.secure
         engine = ChatEngine(store)
         runs = RunManager(this, store, engine)
         BuildWatchWorker.createChannel(this)

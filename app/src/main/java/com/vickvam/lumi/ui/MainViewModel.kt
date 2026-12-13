@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.vickvam.lumi.BuildConfig
 import com.vickvam.lumi.LumiApp
 import com.vickvam.lumi.api.DeviceCode
+import com.vickvam.lumi.api.PlanAuth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.vickvam.lumi.api.GitHubClient
 import com.vickvam.lumi.api.LlmClient
 import com.vickvam.lumi.api.RepoFile
@@ -88,6 +91,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------- Provider ----------------
+    private var planJob: Job? = null
+    val welcomePlan = MutableStateFlow(false)
+    val planLoginPending = MutableStateFlow(false)
+
+    fun connectPlan(existing: Provider?, open: (String) -> Unit) = action("plan") {
+        planLoginPending.value = true
+        planJob = kotlinx.coroutines.currentCoroutineContext()[Job]
+        try {
+            val provider = PlanAuth.login(existing, open)
+            store.upsertProvider(provider, null)
+            if (store.secure.get("plan_welcome") == null) welcomePlan.value = true
+            refreshModels(provider.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: org.json.JSONException) {
+            error("Respons login OpenAI tidak valid. Coba masuk kembali.")
+        } catch (_: java.security.GeneralSecurityException) {
+            error("Verifikasi login OpenAI gagal.")
+        } finally {
+            planJob = null
+            planLoginPending.value = false
+        }
+    }
+
+    fun cancelPlanLogin() { planJob?.cancel() }
+
+    fun disconnectPlan(p: Provider) = action("plan") {
+        try {
+            withContext(Dispatchers.IO) { PlanAuth.logout(p.id) }
+        } catch (_: Exception) {
+            error("Sesi lokal dihapus. Periksa dan putuskan koneksi Lumi di pengaturan ChatGPT.")
+        } finally {
+            store.deleteProvider(p.id)
+        }
+    }
+
     fun saveProvider(p: Provider, key: String?) {
         store.upsertProvider(p, key)
         refreshModels(p.id)
@@ -96,7 +135,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshModels(providerId: String) = action("models_$providerId") {
         val p = store.provider(providerId) ?: return@action
         val list = LlmClient.fetchModels(p, store.apiKey(p.id))
-        store.setModels(p.id, list)
+        if (store.provider(p.id) != null) store.setModels(p.id, list)
         toast("${p.name}: ${list.size} model ditemukan")
     }
 
