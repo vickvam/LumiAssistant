@@ -164,6 +164,7 @@ data class Conversation(
     val git: GitTarget? = null,
     val autoTitled: Boolean = false,
     val webSearch: Boolean = true,
+    val apiWeb: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

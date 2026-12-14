@@ -2,6 +2,7 @@ package com.vickvam.lumi.api
 
 import com.vickvam.lumi.data.LumiJson
 import com.vickvam.lumi.data.WebCitation
+import com.vickvam.lumi.data.Provider
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.vickvam.lumi.data.ModelInfo
 import com.vickvam.lumi.data.Stats
@@ -96,10 +97,33 @@ internal object PlanResponses {
         }
     }
 
-    suspend fun stream(id: String, model: String, messages: List<JsonObject>, effort: String, webSearch: Boolean,
+    suspend fun stream(provider: Provider, apiKey: String, model: String, messages: List<JsonObject>, effort: String, webSearch: Boolean,
                        onDelta: (StreamDelta) -> Unit): ChatResult {
-        val req = request(id, "/responses").header("Accept", "text/event-stream")
-            .post(body(model, messages, effort, webSearch).toString().toRequestBody(Http.JSON)).build()
+        val route = NativeWeb.route(provider, model)
+        val builder = when (route) {
+            NativeWeb.PLAN -> request(provider.id, "/responses")
+            NativeWeb.OPENAI, NativeWeb.XAI -> Request.Builder()
+                .url(provider.baseUrl.trimEnd('/') + "/responses")
+                .header("Authorization", "Bearer $apiKey")
+            else -> throw ApiException("Pencarian bawaan tidak terverifikasi.")
+        }
+        val payload = body(model, messages, effort, webSearch)
+        val requestBody = if (route == NativeWeb.XAI) {
+            // Use the provider's system message rather than an OpenAI instructions field.
+            val messagesIn = payload.getValue("input").jsonArray.map { m ->
+                val entry = m.jsonObject
+                if (entry["role"]?.jsonPrimitive?.content == "developer")
+                    JsonObject(entry + ("role" to JsonPrimitive("system"))) else entry
+            }
+            val guidance = buildJsonObject {
+                put("role", "system")
+                put("content", payload.getValue("instructions"))
+            }
+            JsonObject((payload - "instructions" - "reasoning") +
+                ("input" to JsonArray(listOf(guidance) + messagesIn)))
+        } else payload
+        val req = builder.header("Accept", "text/event-stream")
+            .post(requestBody.toString().toRequestBody(Http.JSON)).build()
         currentCoroutineContext().ensureActive()
         return suspendCancellableCoroutine { cont ->
             val call = PlanAuth.http.newCall(req)
@@ -114,6 +138,8 @@ internal object PlanResponses {
                             if (webSearch && it.code in listOf(400, 403, 422)) {
                                 throw ApiException("Permintaan ditolak (HTTP ${it.code}). Periksa izin model atau matikan pencarian web di menu chat dan coba lagi.", it.code)
                             }
+                            if (route != NativeWeb.PLAN && !it.isSuccessful)
+                                throw ApiException("${route.label} menolak permintaan (HTTP ${it.code}). Cek API key, kuota, dan izin model.", it.code)
                             checkResponse(it)
                             consume(it, onDelta)
                         }
@@ -175,7 +201,7 @@ internal object PlanResponses {
                     }
                 }
                 "response.completed" -> {
-                    check(text.isNotEmpty()) { "ChatGPT tidak mengembalikan teks." }
+                    check(text.isNotEmpty()) { "Provider tidak mengembalikan teks." }
                     val usage = event.getValue("response").jsonObject["usage"] as? JsonObject
                     val output = usage?.get("output_tokens")?.jsonPrimitive?.intOrNull ?: LlmClient.estimateTokens(text.toString())
                     val end = android.os.SystemClock.elapsedRealtime()
@@ -188,15 +214,21 @@ internal object PlanResponses {
                         tps = output * 1000.0 / (end - first).coerceAtLeast(250L),
                     )
                     val items = event.getValue("response").jsonObject["output"] as? JsonArray
-                    val sources = citations(items, text.toString())
+                    val inline = citations(items, text.toString())
+                    val extra = (event.getValue("response").jsonObject["citations"] as? JsonArray).orEmpty().mapNotNull {
+                        val url = (it as? JsonPrimitive)?.contentOrNull?.toHttpUrlOrNull() ?: return@mapNotNull null
+                        if (url.username.isNotEmpty() || url.password.isNotEmpty() || inline.any { c -> c.url == url.toString() }) null
+                        else WebCitation(url.toString(), url.host, text.length)
+                    }
+                    val sources = inline + extra.distinctBy { it.url }
                     val searched = items?.any { (it as? JsonObject)?.get("type")?.jsonPrimitive?.content == "web_search_call" } == true
                     return ChatResult(text.toString(), reasoning.toString(), emptyList(), stats, 0L,
                         citations = sources, usedWeb = searched || sources.isNotEmpty())
                 }
                 "error", "response.failed", "response.incomplete" ->
-                    throw ApiException("ChatGPT tidak menyelesaikan jawaban. Periksa model dan batas penggunaan.")
+                    throw ApiException("Provider tidak menyelesaikan jawaban. Periksa model dan batas penggunaan.")
             }
         }
-        throw ApiException("Koneksi ChatGPT terputus sebelum jawaban selesai.")
+        throw ApiException("Koneksi provider terputus sebelum jawaban selesai.")
     }
 }

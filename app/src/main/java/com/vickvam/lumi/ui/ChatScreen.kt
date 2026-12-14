@@ -87,6 +87,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import com.vickvam.lumi.core.Files
+import com.vickvam.lumi.api.NativeWeb
+import com.vickvam.lumi.data.ModelRef
 import com.vickvam.lumi.core.Roles
 import com.vickvam.lumi.data.Attachment
 import com.vickvam.lumi.data.Conversation
@@ -118,6 +120,7 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
     var gitConfig by remember(conv.id) { mutableStateOf(false) }
     GitDialogs(vm, conv, gitConfig) { gitConfig = false }
     var showStats by remember { mutableStateOf(false) }
+    var showWeb by remember(convId) { mutableStateOf(false) }
     var showSkills by remember { mutableStateOf(false) }
     var showSummary by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -172,16 +175,8 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("GitHub di chat") }, enabled = !isRunning,
                             onClick = { menu = false; gitConfig = true })
-                        if (conv.git == null && conv.members.any { it.model?.providerId?.startsWith("plan-") == true ||
-                                it.fallback?.providerId?.startsWith("plan-") == true }) {
-                            DropdownMenuItem(
-                                text = { Text(if (conv.webSearch) "Pencarian web · Otomatis" else "Pencarian web · Mati") },
-                                onClick = {
-                                    vm.store.editConversation(conv.id, persist = true) { it.copy(webSearch = !it.webSearch) }
-                                    menu = false
-                                },
-                            )
-                        }
+                        DropdownMenuItem(text = { Text("Pencarian web · " + webState(vm,conv)) },
+                            enabled = !isRunning, onClick = { menu = false; showWeb = true })
                         DropdownMenuItem(text = { Text("📊 Statistik token") }, onClick = { showStats = true; menu = false })
                         DropdownMenuItem(text = { Text("🧩 Skill percakapan") }, onClick = { showSkills = true; menu = false })
                         if (conv.summary != null) DropdownMenuItem(text = { Text("📝 Lihat rangkuman") }, onClick = { showSummary = true; menu = false })
@@ -255,6 +250,36 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { MarkdownText(conv.summary ?: "-") } },
         confirmButton = { TextButton(onClick = { showSummary = false }) { Text("Tutup") } },
     )
+    if (showWeb) {
+        fun choose(enabled: Boolean, api: Boolean) {
+            vm.store.editConversation(convId, persist = true) { it.copy(webSearch = enabled, apiWeb = api) }
+            showWeb = false
+        }
+        AlertDialog(onDismissRequest = { showWeb = false }, title = { Text("Web bawaan provider") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Deteksi otomatis · " + webState(vm,conv),fontWeight = FontWeight.SemiBold)
+                    webRefs(conv).forEach { ref ->
+                        val provider = vm.store.provider(ref.providerId)
+                        val route = NativeWeb.route(provider,ref.modelId)
+                        val state = when {
+                            ref.modelId.contains(":online",true) -> "Varian :online diblokir"
+                            route == NativeWeb.NONE -> "Tidak terverifikasi · pencarian mati"
+                            route == NativeWeb.SONAR && conv.git != null -> "Tidak tersedia di chat GitHub"
+                            route == NativeWeb.SONAR -> "Sonar · web menyatu dengan model"
+                            route.enabled(conv) -> route.label + " · otomatis jika diizinkan akun"
+                            else -> route.label + " · mati"
+                        }
+                        Text(vm.store.modelLabel(ref) + "\n" + state, fontSize = 13.sp)
+                    }
+                    Text("Lumi tidak menambahkan mesin pencari eksternal. Plugin pencarian OpenRouter tidak dipakai karena bisa beralih mesin. Pilih model lain jika ingin mematikan web Sonar.",fontSize = 12.sp)
+                    Text("OpenAI API dan xAI langsung bisa mengenakan biaya pencarian. Di chat GitHub setiap kueri memerlukan persetujuan.",fontSize = 12.sp)
+                    OutlinedButton(onClick = { choose(true,true) }, modifier = Modifier.fillMaxWidth()) { Text("Aktifkan termasuk API berbayar") }
+                    OutlinedButton(onClick = { choose(true,false) }, modifier = Modifier.fillMaxWidth()) { Text("ChatGPT dan Sonar saja") }
+                    TextButton(onClick = { choose(false,false) }) { Text("Matikan web") }
+                }
+            }, confirmButton = { TextButton(onClick = { showWeb = false }) { Text("Tutup") } })
+    }
     if (showSkills) {
         AlertDialog(
             onDismissRequest = { showSkills = false },
@@ -615,14 +640,17 @@ private fun InputBar(
             .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
         if (conv.git != null) {
-            Text("${conv.git.repo} · ${conv.git.branch} · ${gitMode(conv.git.mode)}",
+            Text("${conv.git.repo} · ${conv.git.branch} · ${gitMode(conv.git.mode)} · Web ${webState(vm,conv)}",
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         } else if (conv.members.any { it.model?.providerId?.startsWith("plan-") == true }) {
             val handler = LocalUriHandler.current
             TextButton(onClick = { handler.openUri("https://chatgpt.com/settings/usage") }) {
-                Text(if (conv.webSearch) "Web otomatis · Kelola kuota ChatGPT" else "Web mati · Kelola kuota ChatGPT", fontSize = 12.sp)
+                Text("Web " + webState(vm,conv) + " · Kuota ChatGPT", fontSize = 12.sp)
             }
+        } else {
+            Text("Web · " + webState(vm,conv), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
         if (pending.isNotEmpty() || importing) {
             AttachmentChips(pending, light = false, onView = {}, onRemove = { pending.remove(it) })
@@ -823,4 +851,20 @@ private fun splitChoices(content: String): Pair<String, List<String>> {
         .map { it.trim().removePrefix("-").removePrefix("•").trim().replace(Regex("^\\d+[.)]\\s*"), "") }
         .filter { it.isNotEmpty() }.take(6)
     return content.replace(m.value, "").trimEnd() to choices
+}
+
+private fun webRefs(c: Conversation): List<ModelRef> = c.git?.let { listOf(ModelRef(it.providerId,it.modelId)) }
+    ?: c.members.flatMap { listOfNotNull(it.model,it.fallback) }.distinct()
+
+private fun webState(vm: MainViewModel,c: Conversation): String {
+    if (!c.webSearch) return "Mati"
+    val routes = webRefs(c).map { NativeWeb.route(vm.store.provider(it.providerId),it.modelId) }
+    val enabled = routes.count { it.enabled(c) && (c.git == null || it != NativeWeb.SONAR) }
+    return when {
+        enabled == 0 && routes.any { it == NativeWeb.OPENAI || it == NativeWeb.XAI } -> "API belum aktif"
+        enabled == 0 -> "Tidak tersedia"
+        enabled < routes.size -> "Sebagian model"
+        c.git != null -> "Minta izin"
+        else -> "Bawaan"
+    }
 }
