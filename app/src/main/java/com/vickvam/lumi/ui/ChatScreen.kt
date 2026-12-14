@@ -171,7 +171,9 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
         topBar = {
             GradientHeader(conv.title, subtitle, onBack = onBack) {
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = Color.White) }
+                    IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.MoreVert, "Menu percakapan", tint = MaterialTheme.colorScheme.onSurface)
+                    }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("GitHub di chat") }, enabled = !isRunning,
                             onClick = { menu = false; gitConfig = true })
@@ -200,6 +202,7 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
                     input = ""; pending.clear()
                 },
                 onStop = { vm.stop(convId) },
+                onWeb = { showWeb = true },
             )
         },
     ) { pad ->
@@ -264,13 +267,15 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
                         val route = NativeWeb.route(provider,ref.modelId)
                         val state = when {
                             ref.modelId.contains(":online",true) -> "Varian :online diblokir"
-                            route == NativeWeb.NONE -> "Tidak terverifikasi · pencarian mati"
+                            route == NativeWeb.NONE && provider?.baseUrl?.trimEnd('/') == "https://openrouter.ai/api/v1" ->
+                                "Lumi hanya mengaktifkan web OpenRouter untuk model Perplexity Sonar. Model ini belum didukung."
+                            route == NativeWeb.NONE -> "Lumi belum bisa memastikan dukungan web bawaan model ini."
                             route == NativeWeb.SONAR && conv.git != null -> "Tidak tersedia di chat GitHub"
                             route == NativeWeb.SONAR -> "Sonar · web menyatu dengan model"
                             route.enabled(conv) -> route.label + " · otomatis jika diizinkan akun"
                             else -> route.label + " · mati"
                         }
-                        Text(vm.store.modelLabel(ref) + "\n" + state, fontSize = 13.sp)
+                        Text("${provider?.name ?: "Provider"} · ${vm.store.modelLabel(ref)}\n$state", fontSize = 13.sp)
                     }
                     Text("Lumi tidak menambahkan mesin pencari eksternal. Plugin pencarian OpenRouter tidak dipakai karena bisa beralih mesin. Pilih model lain jika ingin mematikan web Sonar.",fontSize = 12.sp)
                     Text("OpenAI API dan xAI langsung bisa mengenakan biaya pencarian. Di chat GitHub setiap kueri memerlukan persetujuan.",fontSize = 12.sp)
@@ -631,6 +636,7 @@ private fun InputBar(
     onDocument: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onWeb: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth()
@@ -649,8 +655,9 @@ private fun InputBar(
                 Text("Web " + webState(vm,conv) + " · Kuota ChatGPT", fontSize = 12.sp)
             }
         } else {
-            Text("Web · " + webState(vm,conv), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            TextButton(onClick = onWeb, enabled = !isRunning) {
+                Text("Web · " + webState(vm, conv) + "  ›", fontSize = 12.sp)
+            }
         }
         if (pending.isNotEmpty() || importing) {
             AttachmentChips(pending, light = false, onView = {}, onRemove = { pending.remove(it) })
@@ -862,7 +869,8 @@ private fun webState(vm: MainViewModel,c: Conversation): String {
     val enabled = routes.count { it.enabled(c) && (c.git == null || it != NativeWeb.SONAR) }
     return when {
         enabled == 0 && routes.any { it == NativeWeb.OPENAI || it == NativeWeb.XAI } -> "API belum aktif"
-        enabled == 0 -> "Tidak tersedia"
+        enabled == 0 && c.git != null && NativeWeb.SONAR in routes -> "Sonar tidak aktif di GitHub"
+        enabled == 0 -> "Belum didukung di Lumi"
         enabled < routes.size -> "Sebagian model"
         c.git != null -> "Minta izin"
         else -> "Bawaan"
