@@ -48,6 +48,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.style.TextDecoration
+import com.vickvam.lumi.data.WebCitation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -91,7 +95,7 @@ private fun splitBlocks(src: String): List<Block> {
     return out
 }
 
-private fun inline(line: String, codeBg: Color): AnnotatedString = buildAnnotatedString {
+private fun styledLine(line: String, codeBg: Color): AnnotatedString = buildAnnotatedString {
     val regex = Regex("(\\*\\*[^*]+\\*\\*|`[^`]+`|\\*[^*\\s][^*]*\\*)")
     var last = 0
     regex.findAll(line).forEach { m ->
@@ -107,8 +111,25 @@ private fun inline(line: String, codeBg: Color): AnnotatedString = buildAnnotate
     append(line.substring(last))
 }
 
+private val sourceMarker = Regex("【([0-9]+)】")
+
 @Composable
-fun MarkdownText(text: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+fun MarkdownText(text: String, color: Color = MaterialTheme.colorScheme.onSurface,
+                 citations: List<WebCitation> = emptyList()) {
+    val linkStyle = TextLinkStyles(style = SpanStyle(color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline))
+    fun inline(line: String, codeBg: Color): AnnotatedString {
+        if (citations.isEmpty()) return styledLine(line, codeBg)
+        val styled = styledLine(line, codeBg)
+        return buildAnnotatedString {
+            append(styled)
+            sourceMarker.findAll(styled.text).forEach { marker ->
+                val index = marker.groupValues[1].toIntOrNull() ?: return@forEach
+                val source = citations.getOrNull(index - 1) ?: return@forEach
+                addLink(LinkAnnotation.Url(source.url, linkStyle), marker.range.first, marker.range.last + 1)
+            }
+        }
+    }
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
     val clipboard = LocalClipboardManager.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

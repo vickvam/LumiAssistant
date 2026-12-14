@@ -168,6 +168,16 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = Color.White) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (conv.members.any { it.model?.providerId?.startsWith("plan-") == true ||
+                                it.fallback?.providerId?.startsWith("plan-") == true }) {
+                            DropdownMenuItem(
+                                text = { Text(if (conv.webSearch) "Pencarian web · Otomatis" else "Pencarian web · Mati") },
+                                onClick = {
+                                    vm.store.editConversation(conv.id, persist = true) { it.copy(webSearch = !it.webSearch) }
+                                    menu = false
+                                },
+                            )
+                        }
                         DropdownMenuItem(text = { Text("📊 Statistik token") }, onClick = { showStats = true; menu = false })
                         DropdownMenuItem(text = { Text("🧩 Skill percakapan") }, onClick = { showSkills = true; menu = false })
                         if (conv.summary != null) DropdownMenuItem(text = { Text("📝 Lihat rangkuman") }, onClick = { showSummary = true; menu = false })
@@ -422,7 +432,32 @@ private fun AssistantBubble(
         }
         val (bodyText, choices) = remember(m.content) { splitChoices(m.content) }
         if (m.content.isNotEmpty()) {
-            MarkdownText(bodyText)
+            val marked = remember(bodyText, m.citations) {
+                if (m.citations.isEmpty()) bodyText else buildString {
+                    var cursor = 0
+                    m.citations.forEachIndexed { index, citation ->
+                        val end = citation.end.coerceIn(cursor, bodyText.length)
+                        append(bodyText, cursor, end)
+                        append("【${index + 1}】")
+                        cursor = end
+                    }
+                    append(bodyText, cursor, bodyText.length)
+                }
+            }
+            MarkdownText(marked, citations = m.citations)
+            if (m.usedWeb) {
+                val uri = LocalUriHandler.current
+                Text(if (m.citations.isEmpty()) "Pencarian web tanpa kutipan" else "Sumber web",
+                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                m.citations.forEachIndexed { index, source ->
+                    val domain = android.net.Uri.parse(source.url).host.orEmpty()
+                    TextButton(onClick = {
+                        runCatching { uri.openUri(source.url) }.onFailure { vm.toast("Tautan tidak bisa dibuka.") }
+                    }) {
+                        Text("${index + 1}. $domain · ${source.title}", maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             if (m.streaming && m.liveTps > 0) {
                 Text(String.format("✍️ Mengetik · %.1f tok/dtk", m.liveTps), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             }
@@ -558,7 +593,7 @@ private fun InputBar(
         if (conv.members.any { it.model?.providerId?.startsWith("plan-") == true }) {
             val handler = LocalUriHandler.current
             TextButton(onClick = { handler.openUri("https://chatgpt.com/settings/usage") }) {
-                Text("Paket ChatGPT · Kelola penggunaan", fontSize = 12.sp)
+                Text(if (conv.webSearch) "Web otomatis · Kelola kuota ChatGPT" else "Web mati · Kelola kuota ChatGPT", fontSize = 12.sp)
             }
         }
         if (pending.isNotEmpty() || importing) {

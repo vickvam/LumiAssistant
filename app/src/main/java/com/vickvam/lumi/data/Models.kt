@@ -110,6 +110,9 @@ object MsgKind {
 }
 
 @Serializable
+data class WebCitation(val url: String, val title: String, val end: Int)
+
+@Serializable
 data class Message(
     val id: String = newId(),
     /** "user" atau "assistant" */
@@ -128,6 +131,8 @@ data class Message(
     val error: String? = null,
     val project: ProjectState? = null,
     val skillRun: String? = null,
+    val citations: List<WebCitation> = emptyList(),
+    val usedWeb: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
 )
 
@@ -144,6 +149,7 @@ data class Conversation(
     val repo: String? = null,
     val activeSkills: List<String> = emptyList(),
     val autoTitled: Boolean = false,
+    val webSearch: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

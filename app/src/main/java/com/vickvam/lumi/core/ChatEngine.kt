@@ -65,7 +65,10 @@ Teks pilihan kedua
 
     private fun systemPrompt(conv: Conversation, member: TeamMember, extra: String = ""): String {
         val role = Roles.byId(member.roleId)
+        val now = java.time.ZonedDateTime.now()
         val sb = StringBuilder()
+        sb.append("Tanggal lokal pengguna: ${now.toLocalDate()} (zona ${now.zone.id}, offset ${now.offset}). ")
+            .append("Gunakan tanggal ini untuk menafsirkan hari ini, kemarin, dan besok.\n")
         sb.append(member.customPrompt?.takeIf { it.isNotBlank() } ?: role.prompt).append("\n\n").append(baseRules)
         val skills = store.skills.value.filter { it.id in conv.activeSkills }
         if (skills.isNotEmpty()) {
@@ -151,6 +154,7 @@ Teks pilihan kedua
         convId: String,
         msgId: String,
         member: TeamMember,
+        allowWeb: Boolean = true,
         build: (ModelInfo?, Provider) -> List<JsonObject>,
     ): ChatResult? {
         val candidates = listOfNotNull(member.model, member.fallback).distinct()
@@ -168,7 +172,8 @@ Teks pilihan kedua
                 var firstAt = 0L
                 val reasoningStart = System.currentTimeMillis()
                 val payload = withContext(Dispatchers.IO) { build(t.info, t.provider) }
-                val result = LlmClient.streamChat(t.provider, t.key, t.info, ref.modelId, payload, member.effort) { d ->
+                val web = allowWeb && t.provider.isPlan && store.conversation(convId)?.webSearch == true
+                val result = LlmClient.streamChat(t.provider, t.key, t.info, ref.modelId, payload, member.effort, web) { d ->
                     content.append(d.content)
                     reasoning.append(d.reasoning)
                     images += d.images
@@ -191,6 +196,8 @@ Teks pilihan kedua
                 store.editMessage(convId, msgId) {
                     it.copy(
                         content = note + result.content,
+                        citations = result.citations.map { c -> c.copy(end = c.end + note.length) },
+                        usedWeb = result.usedWeb,
                         reasoning = result.reasoning,
                         reasoningMs = result.reasoningMs,
                         images = saved,
@@ -314,7 +321,7 @@ Balas HANYA dengan JSON di dalam blok ```json seperti ini:
 {"assignments":[{"role":"forge","task":"..."},{"role":"lens","task":"..."}]}
 ```
 """.trim()
-        val planRes = streamInto(convId, planMsg.id, conductor) { info, provider ->
+        val planRes = streamInto(convId, planMsg.id, conductor, allowWeb = false) { info, provider ->
             listOf(msg("system", JsonPrimitive(systemPrompt(conv, conductor, planExtra)))) +
                 apiHistory(previous, info, provider) +
                 msg("user", userContent(lastUser.content, lastUser.attachments, info, provider))

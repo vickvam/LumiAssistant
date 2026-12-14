@@ -43,6 +43,8 @@ data class ChatResult(
     val images: List<String>,
     val stats: Stats,
     val reasoningMs: Long,
+    val citations: List<com.vickvam.lumi.data.WebCitation> = emptyList(),
+    val usedWeb: Boolean = false,
 )
 
 object Http {
@@ -118,10 +120,11 @@ object LlmClient {
         modelId: String,
         messages: List<JsonObject>,
         effort: String,
+        webSearch: Boolean = false,
         onDelta: (StreamDelta) -> Unit,
     ): ChatResult = withContext(Dispatchers.IO) {
         if (p.isPlan) return@withContext PlanResponses.stream(
-            p.id, modelId, messages, if (model?.supportsReasoning == true) effort else "default", onDelta
+            p.id, modelId, messages, if (model?.supportsReasoning == true) effort else "default", webSearch, onDelta
         )
         val openRouter = isOpenRouter(p)
         val body = buildJsonObject {
