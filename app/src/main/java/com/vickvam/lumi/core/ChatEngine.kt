@@ -3,6 +3,7 @@ package com.vickvam.lumi.core
 import com.vickvam.lumi.api.ApiException
 import com.vickvam.lumi.api.ChatResult
 import com.vickvam.lumi.api.LlmClient
+import com.vickvam.lumi.api.NativeWeb
 import com.vickvam.lumi.data.AppStore
 import com.vickvam.lumi.data.Attachment
 import com.vickvam.lumi.data.Conversation
@@ -172,7 +173,8 @@ Teks pilihan kedua
                 var firstAt = 0L
                 val reasoningStart = System.currentTimeMillis()
                 val payload = withContext(Dispatchers.IO) { build(t.info, t.provider) }
-                val web = allowWeb && t.provider.isPlan && store.conversation(convId)?.webSearch == true
+                val route = NativeWeb.route(t.provider,ref.modelId)
+                val web = allowWeb && store.conversation(convId)?.let { route.enabled(it) } == true
                 val result = LlmClient.streamChat(t.provider, t.key, t.info, ref.modelId, payload, member.effort, web) { d ->
                     content.append(d.content)
                     reasoning.append(d.reasoning)
@@ -214,7 +216,9 @@ Teks pilihan kedua
             } catch (e: Exception) {
                 lastError = e
                 // Never silently move plan usage to a paid API key.
-                if (ref.providerId.startsWith("plan-")) break
+                val failedRoute = NativeWeb.route(store.provider(ref.providerId), ref.modelId)
+                if (ref.providerId.startsWith("plan-") || ref.modelId.contains(":online", true) ||
+                    failedRoute == NativeWeb.SONAR || allowWeb && store.conversation(convId)?.let { failedRoute.enabled(it) } == true) break
             }
         }
         store.editMessage(convId, msgId) {

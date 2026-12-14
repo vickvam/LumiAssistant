@@ -1,6 +1,8 @@
 package com.vickvam.lumi.api
 
 import com.vickvam.lumi.data.LumiJson
+import com.vickvam.lumi.data.WebCitation
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.vickvam.lumi.data.ModelInfo
 import com.vickvam.lumi.data.Provider
 import com.vickvam.lumi.data.Stats
@@ -123,9 +125,13 @@ object LlmClient {
         webSearch: Boolean = false,
         onDelta: (StreamDelta) -> Unit,
     ): ChatResult = withContext(Dispatchers.IO) {
-        if (p.isPlan) return@withContext PlanResponses.stream(
-            p.id, modelId, messages, if (model?.supportsReasoning == true) effort else "default", webSearch, onDelta
-        )
+        NativeWeb.checkModel(modelId)
+        val route = NativeWeb.route(p, modelId)
+        if (p.isPlan || webSearch && (route == NativeWeb.OPENAI || route == NativeWeb.XAI))
+            return@withContext PlanResponses.stream(p, apiKey, modelId, messages,
+                if (model?.supportsReasoning == true) effort else "default", webSearch, onDelta)
+        if (route == NativeWeb.SONAR && !webSearch)
+            throw ApiException("Sonar memiliki pencarian bawaan. Aktifkan web atau pilih model lain.")
         val openRouter = isOpenRouter(p)
         val body = buildJsonObject {
             put("model", modelId)
@@ -161,6 +167,12 @@ object LlmClient {
         val content = StringBuilder()
         val reasoning = StringBuilder()
         val images = mutableListOf<String>()
+        val sources = linkedMapOf<String, String>()
+        fun recordSource(raw: String?, title: String? = null) {
+            val url = raw?.toHttpUrlOrNull() ?: return
+            if (url.username.isEmpty() && url.password.isEmpty() && sources.size < 30)
+                sources[url.toString()] = title?.takeIf { it.isNotBlank() } ?: sources[url.toString()] ?: url.host
+        }
         var usage: JsonObject? = null
         // Untuk model yang menaruh pikirannya di dalam tag <think>...</think>
         var inThink = false
@@ -184,8 +196,20 @@ object LlmClient {
                     val obj = try { LumiJson.parseToJsonElement(data).jsonObject } catch (e: Exception) { continue }
                     obj["error"].obj()?.let { e -> throw ApiException(e["message"].str() ?: e.toString()) }
                     obj["usage"].obj()?.let { usage = it }
+                    if (route == NativeWeb.SONAR) {
+                        (obj["citations"] as? JsonArray)?.forEach { recordSource(it.str()) }
+                        (obj["search_results"] as? JsonArray)?.forEach {
+                            recordSource(it.obj()?.get("url").str(), it.obj()?.get("title").str())
+                        }
+                    }
                     val choice = (obj["choices"] as? JsonArray)?.firstOrNull().obj() ?: continue
                     val delta = choice["delta"].obj() ?: choice["message"].obj() ?: continue
+                    if (route == NativeWeb.SONAR) {
+                        (delta["annotations"] as? JsonArray)?.forEach {
+                            val c = it.obj()?.get("url_citation").obj() ?: return@forEach
+                            recordSource(c["url"].str(),c["title"].str())
+                        }
+                    }
                     val now = System.currentTimeMillis()
 
                     var dReason = (delta["reasoning"].str() ?: "") + (delta["reasoning_content"].str() ?: "")
@@ -280,6 +304,12 @@ object LlmClient {
             content = content.toString(),
             reasoning = reasoning.toString(),
             images = images,
+            usedWeb = sources.isNotEmpty(),
+            citations = sources.entries.mapIndexed { index, entry ->
+                val marker = "[${index+1}]"
+                val pos = content.indexOf(marker)
+                WebCitation(entry.key, entry.value, if (pos >= 0) pos + marker.length else content.length)
+            }.sortedBy { it.end },
             reasoningMs = if (reasoningStart > 0) reasoningEnd - reasoningStart else 0,
             stats = Stats(
                 input = promptTokens,
@@ -296,7 +326,7 @@ object LlmClient {
 
     /** Cek apakah model benar-benar mendukung effort/reasoning dengan permintaan uji kecil. */
     suspend fun probeReasoning(p: Provider, apiKey: String, modelId: String): Boolean = withContext(Dispatchers.IO) {
-        if (p.isPlan) return@withContext false
+        if (p.isPlan || NativeWeb.route(p, modelId) == NativeWeb.SONAR || modelId.contains(":online",true)) return@withContext false
         val body = buildJsonObject {
             put("model", modelId)
             put("messages", JsonArray(listOf(buildJsonObject { put("role", "user"); put("content", "Jawab satu kata: halo") })))

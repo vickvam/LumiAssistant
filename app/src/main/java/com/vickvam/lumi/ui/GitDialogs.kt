@@ -30,12 +30,13 @@ internal fun GitDialogs(vm: MainViewModel, conv: Conversation, configure: Boolea
     val login = settings.githubLogin
     if (request != null) {
         key(request) {
+            val isSearch = request.description.startsWith("Pencarian web · ")
             AlertDialog(
                 onDismissRequest = { request.decision.complete(false) },
-                title = { Text("Izinkan aksi GitHub?") },
+                title = { Text(if (isSearch) "Izinkan pencarian?" else "Izinkan aksi GitHub?") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Text("Periksa target dan semua perubahan. Push dapat memicu workflow dan publikasi.", fontSize = 13.sp)
+                        Text(if (isSearch) "Hanya kueri di bawah yang dikirim untuk pencarian. Periksa data pribadi dan rahasia. Biaya provider bisa berlaku." else "Periksa target dan semua perubahan. Push dapat memicu workflow dan publikasi.", fontSize = 13.sp)
                         Spacer(Modifier.height(12.dp))
                         Text(request.description, fontSize = 13.sp)
                     }
@@ -75,7 +76,7 @@ internal fun GitDialogs(vm: MainViewModel, conv: Conversation, configure: Boolea
                         "ask" -> "Lumi meminta izin sebelum setiap perubahan."
                         else -> "AI dapat membaca repo. Semua perubahan diblokir."
                     }, fontSize = 13.sp)
-                    Text("Data file dan log dikirim ke ${provider?.name} · ${vm.store.modelLabel(model)}. Gunakan hanya jika diizinkan. Mode ini memakai satu model, tanpa pencarian web dan skill otomatis. Lampiran hanya untuk unggah rilis.", fontSize = 13.sp)
+                    Text("Data file dan log dikirim ke ${provider?.name} · ${vm.store.modelLabel(model)}. Gunakan hanya jika diizinkan. Mode ini memakai satu model, tanpa skill otomatis. Pencarian bawaan memerlukan izin per kueri. Sonar tidak tersedia dalam mode GitHub. Lampiran hanya untuk unggah rilis.", fontSize = 13.sp)
                     Text("Contoh: Periksa build terakhir dan cari penyebab kegagalannya.", fontSize = 12.sp)
                     if (current != null) TextButton(onClick = {
                         vm.store.editConversation(conv.id,true) { it.copy(git = null) }
