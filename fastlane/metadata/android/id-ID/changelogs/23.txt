@@ -1,0 +1,5 @@
+GitHub di chat
+• Hubungkan repo dan branch lewat menu ⋮. Pilih Baca saja, Minta izin, atau Otomatis.
+• Baca kode, telusuri commit, buat perubahan, dan kelola issue serta pull request.
+• Pantau Actions, periksa log, unduh artifact, dan kelola rilis.
+• Untuk akses privat, login ulang dari Pengaturan. Data repo yang dibaca dikirim ke provider AI pilihanmu.

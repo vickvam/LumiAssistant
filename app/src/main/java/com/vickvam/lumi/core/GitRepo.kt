@@ -86,10 +86,19 @@ internal class GitRepo(
     private fun commit(a: JSONObject): String {
         val parent = head()
         check(a.getString("sha") == parent) { "SHA bukan HEAD terbaru. Baca ulang dengan info." }
+        val snapshot = JSONObject(call("/git/trees/$parent?recursive=1"))
+        check(!snapshot.optBoolean("truncated")) { "Pohon file tidak lengkap. Push dibatalkan agar mode file tetap aman." }
+        val files = snapshot.getJSONArray("tree")
+        val modes = (0 until files.length()).associate { index ->
+            val item = files.getJSONObject(index)
+            item.getString("path") to item.getString("mode")
+        }
         val entries = JSONArray()
         for (change in changes(a)) {
             val p = change.getString("path")
-            val entry = treeEntry(p)
+            val mode = modes[p] ?: "100644"
+            require(mode == "100644" || mode == "100755") { "Path bukan file reguler." }
+            val entry = treeEntry(p, mode)
             when {
                 change.optBoolean("delete") -> entry.put("sha", JSONObject.NULL)
                 change.has("find") -> {

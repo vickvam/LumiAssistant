@@ -434,6 +434,19 @@ private fun AssistantBubble(
             }
             if (expanded) Text(m.gitTrace, fontSize = 12.sp)
         }
+        if (m.gitSession != null && !m.streaming) {
+            val uri = LocalUriHandler.current
+            val links = remember(m.content, m.gitTrace) {
+                Regex("""https://github[.]com/[a-zA-Z0-9_.%/#?=&+-]+""").findAll(m.content + "\n" + m.gitTrace)
+                    .map { it.value.trimEnd('.') }.distinct().take(6).toList()
+            }
+            links.forEach { link ->
+                OutlinedButton(onClick = { runCatching { uri.openUri(link) }.onFailure { vm.toast("Gagal membuka GitHub.") } }) {
+                    Text(if (link.endsWith(".apk", true)) "Unduh · " + link.substringAfterLast('/') else link.removePrefix("https://github.com/"),
+                        fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
         if (m.reasoning.isNotBlank()) {
             ThinkingBox(
                 m.reasoning, thinkingNow = m.streaming && m.content.isEmpty(), ms = m.reasoningMs,
