@@ -115,6 +115,8 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
     val pending = remember { mutableStateListOf<Attachment>() }
     var importing by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var gitConfig by remember(conv.id) { mutableStateOf(false) }
+    GitDialogs(vm, conv, gitConfig) { gitConfig = false }
     var showStats by remember { mutableStateOf(false) }
     var showSkills by remember { mutableStateOf(false) }
     var showSummary by remember { mutableStateOf(false) }
@@ -168,7 +170,9 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = Color.White) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (conv.members.any { it.model?.providerId?.startsWith("plan-") == true ||
+                        DropdownMenuItem(text = { Text("GitHub di chat") }, enabled = !isRunning,
+                            onClick = { menu = false; gitConfig = true })
+                        if (conv.git == null && conv.members.any { it.model?.providerId?.startsWith("plan-") == true ||
                                 it.fallback?.providerId?.startsWith("plan-") == true }) {
                             DropdownMenuItem(
                                 text = { Text(if (conv.webSearch) "Pencarian web · Otomatis" else "Pencarian web · Mati") },
@@ -423,6 +427,13 @@ private fun AssistantBubble(
                 m.modelLabel?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
+        if (m.gitTrace.isNotBlank()) {
+            var expanded by remember(m.id) { mutableStateOf(false) }
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Tutup aktivitas GitHub" else "Aktivitas GitHub · ${m.gitTrace.lineSequence().last().take(45)}")
+            }
+            if (expanded) Text(m.gitTrace, fontSize = 12.sp)
+        }
         if (m.reasoning.isNotBlank()) {
             ThinkingBox(
                 m.reasoning, thinkingNow = m.streaming && m.content.isEmpty(), ms = m.reasoningMs,
@@ -590,7 +601,11 @@ private fun InputBar(
             .glass(RoundedCornerShape(28.dp), glassColor(), glassBorder())
             .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
-        if (conv.members.any { it.model?.providerId?.startsWith("plan-") == true }) {
+        if (conv.git != null) {
+            Text("${conv.git.repo} · ${conv.git.branch} · ${gitMode(conv.git.mode)}",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        } else if (conv.members.any { it.model?.providerId?.startsWith("plan-") == true }) {
             val handler = LocalUriHandler.current
             TextButton(onClick = { handler.openUri("https://chatgpt.com/settings/usage") }) {
                 Text(if (conv.webSearch) "Web otomatis · Kelola kuota ChatGPT" else "Web mati · Kelola kuota ChatGPT", fontSize = 12.sp)

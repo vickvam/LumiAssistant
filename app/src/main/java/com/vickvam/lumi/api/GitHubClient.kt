@@ -43,10 +43,10 @@ object GitHubClient {
     private const val API = "https://api.github.com"
 
     // ---------------- Login (Device Flow) ----------------
-    suspend fun startDeviceFlow(clientId: String): DeviceCode = withContext(Dispatchers.IO) {
+    suspend fun startDeviceFlow(clientId: String, privateRepos: Boolean = false): DeviceCode = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("https://github.com/login/device/code")
             .header("Accept", "application/json")
-            .post(FormBody.Builder().add("client_id", clientId).add("scope", SCOPES).build())
+            .post(FormBody.Builder().add("client_id", clientId).add("scope", if (privateRepos) "repo workflow delete_repo" else SCOPES).build())
             .build()
         Http.client.newCall(req).execute().use { r ->
             val body = r.body?.string().orEmpty()

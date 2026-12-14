@@ -51,9 +51,10 @@ class RunManager(private val app: Application, private val store: AppStore, priv
         jobs[convId] = scope.launch {
             var ok = false
             try {
-                if (conv.mode == "team") engine.runTeam(convId) else engine.runSolo(convId)
+                if (conv.git != null) GitAgent(app, store).run(conv, conv.git)
+                else if (conv.mode == "team") engine.runTeam(convId) else engine.runSolo(convId)
                 ok = true
-                try { engine.maybeAutoTitle(convId) } catch (e: Exception) { if (e is CancellationException) throw e }
+                if (conv.git == null) try { engine.maybeAutoTitle(convId) } catch (e: Exception) { if (e is CancellationException) throw e }
             } catch (e: CancellationException) {
                 store.editConversation(convId, persist = true) { c ->
                     c.copy(messages = c.messages.map { if (it.streaming) it.copy(streaming = false, liveTps = 0.0) else it })

@@ -359,7 +359,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     if (settings.githubLogin != null) {
                         Text("✅ Masuk sebagai ${settings.githubLogin}")
                         Text(
-                            "Setiap percakapan yang menghasilkan proyek dibuatkan repo publik sendiri, dibangun dengan GitHub Actions.",
+                            "Hubungkan repo lewat menu ⋮ di chat. Jika akses privat belum diberikan, keluar lalu pilih Masuk termasuk repo privat.",
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         TextButton(onClick = { vm.logout() }) { Text("Keluar", color = MaterialTheme.colorScheme.error) }
@@ -376,6 +376,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             TextButton(onClick = { uri.openUri("https://github.com/settings/applications/new") }) { Text("Buka halaman OAuth App") }
+                        }
+                        Text("Untuk repo privat, izinkan akses repo saat login. Izin ini mencakup baca dan tulis repo yang dapat kamu akses. Kedua pilihan juga meminta izin workflow dan hapus repo.", fontSize = 12.sp)
+                        OutlinedButton(onClick = { vm.startLogin(true) }, enabled = !login.busy, modifier = Modifier.fillMaxWidth()) {
+                            Text("Masuk termasuk repo privat")
                         }
                         Button(onClick = { vm.startLogin() }, enabled = !login.busy, modifier = Modifier.fillMaxWidth()) {
                             Text(if (login.busy) "Menunggu persetujuan…" else "Masuk dengan GitHub")

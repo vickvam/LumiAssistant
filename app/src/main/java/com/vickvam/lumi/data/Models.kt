@@ -130,10 +130,23 @@ data class Message(
     val stats: Stats? = null,
     val error: String? = null,
     val project: ProjectState? = null,
+    val gitSession: String? = null,
+    val gitTrace: String = "",
     val skillRun: String? = null,
     val citations: List<WebCitation> = emptyList(),
     val usedWeb: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class GitTarget(
+    val repo: String,
+    val branch: String,
+    val mode: String = "read",
+    val account: String,
+    val providerId: String,
+    val modelId: String,
+    val session: String = newId(),
 )
 
 @Serializable
@@ -148,6 +161,7 @@ data class Conversation(
     val summarizedUpTo: Int = 0,
     val repo: String? = null,
     val activeSkills: List<String> = emptyList(),
+    val git: GitTarget? = null,
     val autoTitled: Boolean = false,
     val webSearch: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),

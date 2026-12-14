@@ -60,7 +60,7 @@ Teks pilihan kedua
                 MsgKind.FINAL -> true
                 MsgKind.MEMBER -> !teamFinalOnly
                 else -> false
-            } && (m.content.isNotBlank() || m.attachments.isNotEmpty())
+            } && m.gitSession == null && (m.content.isNotBlank() || m.attachments.isNotEmpty())
         }
 
     private fun systemPrompt(conv: Conversation, member: TeamMember, extra: String = ""): String {
@@ -239,7 +239,7 @@ Teks pilihan kedua
         val cut = conv.messages.size - 6
         if (cut <= conv.summarizedUpTo) return
         val toSummarize = conv.messages.subList(conv.summarizedUpTo, cut)
-            .filter { it.error == null && it.kind != MsgKind.NOTE && it.kind != MsgKind.PLAN }
+            .filter { it.gitSession == null && it.error == null && it.kind != MsgKind.NOTE && it.kind != MsgKind.PLAN }
         val transcript = toSummarize.joinToString("\n\n") { m ->
             val who = if (m.role == "user") "Pengguna" else "Asisten (${Roles.byId(m.authorRole).name})"
             val att = if (m.attachments.isNotEmpty()) " [lampiran: ${m.attachments.joinToString { it.name }}]" else ""
@@ -376,7 +376,7 @@ Balas HANYA dengan JSON di dalam blok ```json seperti ini:
     suspend fun maybeAutoTitle(convId: String) {
         val conv = store.conversation(convId) ?: return
         if (conv.autoTitled) return
-        val firstUser = conv.messages.firstOrNull { it.role == "user" && it.content.isNotBlank() } ?: return
+        val firstUser = conv.messages.firstOrNull { it.gitSession == null && it.role == "user" && it.content.isNotBlank() } ?: return
         val ref = store.settings.value.summarizer ?: conv.members.firstOrNull { it.model != null }?.model ?: return
         val title = try {
             val t = target(ref)

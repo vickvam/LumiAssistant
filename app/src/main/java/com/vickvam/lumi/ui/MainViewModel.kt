@@ -190,7 +190,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (convId in running.value) return
         val conv = store.conversation(convId) ?: return
         if (text.isBlank() && attachments.isEmpty()) return
-        val userMsg = Message(role = "user", content = text.trim(), attachments = attachments)
+        val userMsg = Message(role = "user", gitSession = conv.git?.session, content = text.trim(), attachments = attachments)
         val title = if (conv.messages.isEmpty()) {
             (text.trim().split(Regex("\\s+")).take(4).joinToString(" ").take(32).ifBlank { null } ?: attachments.firstOrNull()?.name ?: "Percakapan baru")
         } else conv.title
@@ -199,7 +199,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         // File biner + skill GitHub aktif: langsung jalankan skill di GitHub Actions.
         val skill = actionSkill(conv)
-        if (skill != null && store.githubToken != null && attachments.any { isBinary(it) }) {
+        if (conv.git == null && skill != null && store.githubToken != null && attachments.any { isBinary(it) }) {
             runSkill(convId, userMsg.id, skill.id)
         }
         runEngine(convId)
@@ -292,6 +292,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- GitHub: repo per proyek ----------------
     private suspend fun ensureRepo(conv: Conversation): Pair<String, String> {
+        check(conv.git == null) { "Gunakan perintah GitHub di chat untuk repo terhubung." }
         val token = store.githubToken ?: throw IllegalStateException("Login GitHub dulu di Pengaturan.")
         conv.repo?.let { return token to it }
         val name = "lumi-${ProjectParser.slug(conv.title)}-${conv.id.take(4)}"
@@ -345,7 +346,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- GitHub login ----------------
     fun clientId(): String = store.settings.value.githubClientId.ifBlank { BuildConfig.GITHUB_CLIENT_ID }
 
-    fun startLogin() {
+    fun startLogin(privateRepos: Boolean = false) {
         val cid = clientId()
         if (cid.isBlank()) {
             _login.value = LoginState(error = "Isi dulu Client ID OAuth App GitHub."); return
@@ -354,7 +355,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loginJob?.cancel()
         loginJob = viewModelScope.launch {
             try {
-                val code = GitHubClient.startDeviceFlow(cid)
+                val code = GitHubClient.startDeviceFlow(cid, privateRepos)
                 _login.value = LoginState(code = code, busy = true)
                 val token = GitHubClient.pollToken(cid, code)
                 val user = GitHubClient.currentUser(token)
