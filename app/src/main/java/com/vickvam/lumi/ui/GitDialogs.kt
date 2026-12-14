@@ -75,7 +75,7 @@ internal fun GitDialogs(vm: MainViewModel, conv: Conversation, configure: Boolea
                         "ask" -> "Lumi meminta izin sebelum setiap perubahan."
                         else -> "AI dapat membaca repo. Semua perubahan diblokir."
                     }, fontSize = 13.sp)
-                    Text("Data file dan log dikirim ke ${provider?.name} · ${vm.store.modelLabel(model)}. Gunakan hanya jika diizinkan. Mode ini memakai satu model, tanpa pencarian web dan skill otomatis. Lampiran hanya untuk unggah rilis.", fontSize = 13.sp)
+                    Text("Data file dan log dikirim ke ${provider?.name} · ${vm.store.modelLabel(model)}. Gunakan hanya jika diizinkan. Mode ini memakai satu model, tanpa skill otomatis. Untuk cari web, tulis /web dan kata kunci publik di baris pertama. Lampiran hanya untuk unggah rilis.", fontSize = 13.sp)
                     Text("Contoh: Periksa build terakhir dan cari penyebab kegagalannya.", fontSize = 12.sp)
                     if (current != null) TextButton(onClick = {
                         vm.store.editConversation(conv.id,true) { it.copy(git = null) }

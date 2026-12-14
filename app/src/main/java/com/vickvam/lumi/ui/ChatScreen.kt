@@ -118,6 +118,7 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
     var gitConfig by remember(conv.id) { mutableStateOf(false) }
     GitDialogs(vm, conv, gitConfig) { gitConfig = false }
     var showStats by remember { mutableStateOf(false) }
+    var webSettings by remember(conv.id) { mutableStateOf(false) }
     var showSkills by remember { mutableStateOf(false) }
     var showSummary by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -172,16 +173,8 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("GitHub di chat") }, enabled = !isRunning,
                             onClick = { menu = false; gitConfig = true })
-                        if (conv.git == null && conv.members.any { it.model?.providerId?.startsWith("plan-") == true ||
-                                it.fallback?.providerId?.startsWith("plan-") == true }) {
-                            DropdownMenuItem(
-                                text = { Text(if (conv.webSearch) "Pencarian web · Otomatis" else "Pencarian web · Mati") },
-                                onClick = {
-                                    vm.store.editConversation(conv.id, persist = true) { it.copy(webSearch = !it.webSearch) }
-                                    menu = false
-                                },
-                            )
-                        }
+                        DropdownMenuItem(text = { Text("Pencarian web · " + webLabel(conv)) }, enabled = !isRunning,
+                            onClick = { menu = false; webSettings = true })
                         DropdownMenuItem(text = { Text("📊 Statistik token") }, onClick = { showStats = true; menu = false })
                         DropdownMenuItem(text = { Text("🧩 Skill percakapan") }, onClick = { showSkills = true; menu = false })
                         if (conv.summary != null) DropdownMenuItem(text = { Text("📝 Lihat rangkuman") }, onClick = { showSummary = true; menu = false })
@@ -255,6 +248,31 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { MarkdownText(conv.summary ?: "-") } },
         confirmButton = { TextButton(onClick = { showSummary = false }) { Text("Tutup") } },
     )
+    if (webSettings) {
+        fun selectWeb(enabled: Boolean, auto: Boolean, direct: Boolean) {
+            vm.store.editConversation(conv.id, persist = true) { it.copy(webSearch = enabled, autoPublicWeb = auto, directWeb = direct) }
+            webSettings = false
+        }
+        AlertDialog(onDismissRequest = { webSettings = false },
+            title = { Text("Pencarian web") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Mode · " + webLabel(conv), fontWeight = FontWeight.SemiBold)
+                    Text("Tidak perlu API key pencarian. /web kata kunci mencari lewat Mwmbl. /web https://… membaca satu halaman publik. Tulis instruksi lain di baris kedua.", fontSize = 13.sp)
+                    if (conv.git != null) {
+                        Text("Di mode GitHub hanya /web di baris pertama yang diproses. Perubahan repo selalu meminta izin saat memakai web.", fontSize = 13.sp)
+                        OutlinedButton(onClick = { selectWeb(true, conv.autoPublicWeb, conv.directWeb) }) { Text("Aktifkan /web") }
+                    } else {
+                        Text("Otomatis mengirim pertanyaan singkat tentang berita, info terbaru, atau pencarian ke Mwmbl jika pencarian bawaan tidak dipakai. Tautan HTTPS dibuka langsung. Hindari data pribadi. Kuota model tetap berlaku.",fontSize = 13.sp)
+                        OutlinedButton(onClick = { selectWeb(true,true,false) },modifier = Modifier.fillMaxWidth()) { Text("Otomatis · utamakan ChatGPT") }
+                        OutlinedButton(onClick = { selectWeb(true,true,true) },modifier = Modifier.fillMaxWidth()) { Text("Langsung · semua provider") }
+                        OutlinedButton(onClick = { selectWeb(true,false,false) },modifier = Modifier.fillMaxWidth()) { Text("Bawaan ChatGPT atau /web") }
+                    }
+                    TextButton(onClick = { selectWeb(false,false,false) }) { Text("Matikan pencarian web") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { webSettings = false }) { Text("Tutup") } })
+    }
     if (showSkills) {
         AlertDialog(
             onDismissRequest = { showSkills = false },
@@ -427,6 +445,9 @@ private fun AssistantBubble(
                 m.modelLabel?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
+        if (m.webNotice.isNotBlank()) {
+            Text(m.webNotice, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+        }
         if (m.gitTrace.isNotBlank()) {
             var expanded by remember(m.id) { mutableStateOf(false) }
             TextButton(onClick = { expanded = !expanded }) {
@@ -468,7 +489,8 @@ private fun AssistantBubble(
                     append(bodyText, cursor, bodyText.length)
                 }
             }
-            MarkdownText(marked, citations = m.citations)
+            val rendered = if (m.webNotice.isBlank()) marked else marked.replace(Regex("""\[(\d+)]【\1】"""), "【$1】")
+            MarkdownText(rendered, citations = m.citations)
             if (m.usedWeb) {
                 val uri = LocalUriHandler.current
                 Text(if (m.citations.isEmpty()) "Pencarian web tanpa kutipan" else "Sumber web",
@@ -621,8 +643,11 @@ private fun InputBar(
         } else if (conv.members.any { it.model?.providerId?.startsWith("plan-") == true }) {
             val handler = LocalUriHandler.current
             TextButton(onClick = { handler.openUri("https://chatgpt.com/settings/usage") }) {
-                Text(if (conv.webSearch) "Web otomatis · Kelola kuota ChatGPT" else "Web mati · Kelola kuota ChatGPT", fontSize = 12.sp)
+                Text("Web " + webLabel(conv) + " · Kuota ChatGPT", fontSize = 12.sp)
             }
+        } else if (conv.webSearch) {
+            Text("Web · " + webLabel(conv) + "  ·  /web kata kunci", fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary)
         }
         if (pending.isNotEmpty() || importing) {
             AttachmentChips(pending, light = false, onView = {}, onRemove = { pending.remove(it) })
@@ -823,4 +848,13 @@ private fun splitChoices(content: String): Pair<String, List<String>> {
         .map { it.trim().removePrefix("-").removePrefix("•").trim().replace(Regex("^\\d+[.)]\\s*"), "") }
         .filter { it.isNotEmpty() }.take(6)
     return content.replace(m.value, "").trimEnd() to choices
+}
+
+private fun webLabel(c: Conversation): String = when {
+    !c.webSearch -> "Mati"
+    c.git != null -> "/web"
+    c.directWeb -> "Langsung"
+    c.autoPublicWeb -> "Otomatis"
+    c.members.any { it.model?.providerId?.startsWith("plan-") == true } -> "Bawaan"
+    else -> "Manual"
 }

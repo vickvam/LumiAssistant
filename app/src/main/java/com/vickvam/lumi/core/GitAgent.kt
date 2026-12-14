@@ -83,7 +83,15 @@ internal class GitAgent(private val app: Application, private val store: AppStor
             val head = repo.execute(JSONObject().put("op","info"),meta) { false }
             val history = c.messages.dropLast(1).filter { it.gitSession == t.session && !it.streaming && it.error == null }
                 .takeLast(6).map { msg(it.role,it.content.take(2000)) }
-            val prompt = listOf(msg("system",instructions(t))) + history +
+            // Only a user-authored /web first line may leave the GitHub session for lookup.
+            val lookup = WebTurn(c, user.content).lookup(false)
+            if (lookup != null) {
+                store.editMessage(c.id, reply.id) { it.copy(webNotice = lookup.notice) }
+            }
+            val mode = if (lookup != null && t.mode == "auto") t.copy(mode = "ask") else t
+            val executor = if (mode == t) repo else GitRepo(app,mode,token,user.attachments,::active)
+            val prompt = listOf(msg("system",instructions(mode))) + history +
+                listOfNotNull(lookup?.let { msg("user", it.context()) }) +
                 msg("user", user.content + "\nTarget: $head\nNama lampiran untuk upload: " +
                     user.attachments.joinToString { it.name })
             val steps = mutableListOf<JsonObject>()
@@ -97,6 +105,9 @@ internal class GitAgent(private val app: Application, private val store: AppStor
                 val raw = result.content.trim()
                 val json = raw.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
                 if (!json.startsWith("{") || !json.contains("\"op\"")) {
+                    if (lookup != null) store.editMessage(c.id,reply.id) {
+                        it.copy(citations = lookup.citations(raw), usedWeb = lookup.sources.isNotEmpty())
+                    }
                     update(raw.ifBlank { "Model tidak mengirim jawaban." }, true)
                     return@withContext
                 }
@@ -111,7 +122,7 @@ internal class GitAgent(private val app: Application, private val store: AppStor
                 update(label)
                 var failed = false
                 val observation = try {
-                    repo.execute(action,meta) { details ->
+                    executor.execute(action,meta) { details ->
                         update("Menunggu persetujuan · $op")
                         GitApprovals.ask(c.id, "@${t.account}  ·  ${t.repo}\nBranch ${t.branch}\n\n$details")
                     }

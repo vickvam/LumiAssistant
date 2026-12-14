@@ -135,6 +135,7 @@ data class Message(
     val skillRun: String? = null,
     val citations: List<WebCitation> = emptyList(),
     val usedWeb: Boolean = false,
+    val webNotice: String = "",
     val createdAt: Long = System.currentTimeMillis(),
 )
 
@@ -164,6 +165,8 @@ data class Conversation(
     val git: GitTarget? = null,
     val autoTitled: Boolean = false,
     val webSearch: Boolean = true,
+    val autoPublicWeb: Boolean = false,
+    val directWeb: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

@@ -154,7 +154,7 @@ Teks pilihan kedua
         convId: String,
         msgId: String,
         member: TeamMember,
-        allowWeb: Boolean = true,
+        turn: WebTurn? = null,
         build: (ModelInfo?, Provider) -> List<JsonObject>,
     ): ChatResult? {
         val candidates = listOfNotNull(member.model, member.fallback).distinct()
@@ -172,8 +172,14 @@ Teks pilihan kedua
                 var firstAt = 0L
                 val reasoningStart = System.currentTimeMillis()
                 val payload = withContext(Dispatchers.IO) { build(t.info, t.provider) }
-                val web = allowWeb && t.provider.isPlan && store.conversation(convId)?.webSearch == true
-                val result = LlmClient.streamChat(t.provider, t.key, t.info, ref.modelId, payload, member.effort, web) { d ->
+                val web = turn?.native(t.provider.isPlan) == true
+                val lookup = turn?.lookup(t.provider.isPlan)
+                val augmented = if (lookup == null) payload else {
+                    store.editMessage(convId,msgId) { it.copy(webNotice = lookup.notice) }
+                    val data = msg("user", JsonPrimitive(lookup.context()))
+                    payload.dropLast(1) + data + payload.last()
+                }
+                val result = LlmClient.streamChat(t.provider, t.key, t.info, ref.modelId, augmented, member.effort, web) { d ->
                     content.append(d.content)
                     reasoning.append(d.reasoning)
                     images += d.images
@@ -196,8 +202,9 @@ Teks pilihan kedua
                 store.editMessage(convId, msgId) {
                     it.copy(
                         content = note + result.content,
-                        citations = result.citations.map { c -> c.copy(end = c.end + note.length) },
-                        usedWeb = result.usedWeb,
+                        citations = (lookup?.citations(result.content) ?: result.citations).map { c -> c.copy(end = c.end + note.length) },
+                        usedWeb = result.usedWeb || lookup?.sources?.isNotEmpty() == true,
+                        webNotice = lookup?.notice.orEmpty(),
                         reasoning = result.reasoning,
                         reasoningMs = result.reasoningMs,
                         images = saved,
@@ -279,7 +286,8 @@ Teks pilihan kedua
         val history = relevantHistory(conv, conv.messages.size, teamFinalOnly = false)
         val reply = Message(role = "assistant", authorRole = member.roleId, streaming = true, modelLabel = store.modelLabel(member.model))
         store.editConversation(convId) { it.copy(messages = it.messages + reply) }
-        val res = streamInto(convId, reply.id, member) { info, provider ->
+        val turn = WebTurn(conv, history.lastOrNull()?.takeIf { it.role == "user" }?.content.orEmpty())
+        val res = streamInto(convId, reply.id, member, turn) { info, provider ->
             listOf(msg("system", JsonPrimitive(systemPrompt(conv, member)))) + apiHistory(history, info, provider)
         }
         if (res != null) attachProject(convId, reply.id)
@@ -321,7 +329,7 @@ Balas HANYA dengan JSON di dalam blok ```json seperti ini:
 {"assignments":[{"role":"forge","task":"..."},{"role":"lens","task":"..."}]}
 ```
 """.trim()
-        val planRes = streamInto(convId, planMsg.id, conductor, allowWeb = false) { info, provider ->
+        val planRes = streamInto(convId, planMsg.id, conductor) { info, provider ->
             listOf(msg("system", JsonPrimitive(systemPrompt(conv, conductor, planExtra)))) +
                 apiHistory(previous, info, provider) +
                 msg("user", userContent(lastUser.content, lastUser.attachments, info, provider))
@@ -340,10 +348,11 @@ Balas HANYA dengan JSON di dalam blok ```json seperti ini:
                 modelLabel = store.modelLabel(a.member.model))
         }
         store.editConversation(convId) { it.copy(messages = it.messages + memberMsgs) }
+        val turn = WebTurn(conv, lastUser.content)
         val outputs = coroutineScope {
             assignments.mapIndexed { i, a ->
                 async {
-                    val res = streamInto(convId, memberMsgs[i].id, a.member) { info, provider ->
+                    val res = streamInto(convId, memberMsgs[i].id, a.member, turn) { info, provider ->
                         val task = "\n\n---\nTugas khusus untukmu dari Conductor: ${a.task}\n" +
                             "Anggota lain mengerjakan bagian lain; fokus pada tugasmu."
                         listOf(msg("system", JsonPrimitive(systemPrompt(conv, a.member)))) +
@@ -359,7 +368,7 @@ Balas HANYA dengan JSON di dalam blok ```json seperti ini:
         val finalMsg = Message(role = "assistant", kind = MsgKind.FINAL, authorRole = conductor.roleId, streaming = true)
         store.editConversation(convId) { it.copy(messages = it.messages + finalMsg) }
         val combined = outputs.joinToString("\n\n") { (a, out) -> "### ${Roles.byId(a.member.roleId).name}\nTugas: ${a.task}\n\n$out" }
-        val res = streamInto(convId, finalMsg.id, conductor) { info, provider ->
+        val res = streamInto(convId, finalMsg.id, conductor, turn) { info, provider ->
             listOf(msg("system", JsonPrimitive(systemPrompt(conv, conductor)))) +
                 apiHistory(previous, info, provider) +
                 msg("user", JsonPrimitive(
