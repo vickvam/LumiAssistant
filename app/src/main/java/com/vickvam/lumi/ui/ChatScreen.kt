@@ -171,7 +171,7 @@ fun ChatScreen(vm: MainViewModel, convId: String, onBack: () -> Unit) {
         topBar = {
             GradientHeader(conv.title, subtitle, onBack = onBack) {
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = Color.White) }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = MaterialTheme.colorScheme.onSurface) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("GitHub di chat") }, enabled = !isRunning,
                             onClick = { menu = false; gitConfig = true })
